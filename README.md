@@ -1,12 +1,33 @@
-# Lumia Chat
+<div align="center">
+  <img src="public/favicon.svg" alt="Lumia Chat Logo" width="96" height="96" />
 
-> 把 AI 对话、Agent 工具箱、知识库、学习系统和 Live2D 角色放进同一页面的开源聊天应用。
+  <h1>Lumia Chat</h1>
 
-**[在线体验](https://lumia-chat.3022535842.workers.dev)** · **[Agent 设计规范](docs/agent-design.md)** · **[问题反馈](https://github.com/ChanYiCYJ/lumia-chat/issues)**
+  <p><strong>把 AI 对话、Agent 工具箱、知识库、学习系统和 Live2D 角色放进同一页面。</strong></p>
 
-`MIT` · `Vite 8` · `React 19` · `TypeScript` · `pi-agent-core` · `Cloudflare Workers`
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" alt="License: MIT" /></a>
+    <img src="https://img.shields.io/badge/Node.js-%3E%3D22.12-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.12" />
+    <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=20232A" alt="React 19" />
+    <img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" />
+    <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&logo=cloudflare&logoColor=white" alt="Cloudflare Workers" />
+  </p>
+
+  <p>
+    <strong><a href="https://lumia-chat.3022535842.workers.dev">在线体验</a></strong>
+    ·
+    <a href="docs/agent-design.md">Agent 设计规范</a>
+    ·
+    <a href="https://github.com/ChanYiCYJ/lumia-chat/issues">问题反馈</a>
+  </p>
+</div>
+
+---
 
 Lumia Chat 最初从 Lumia 博客前端拆分而来，现在是一个独立的 AI 工作台：对话不只是聊天，还能调用工具生成产物、维护知识库、管理学习进度、接入外部 MCP 服务，并让 Live2D 角色配合说话与做动作。
+
+**快速导航：** [功能](#功能) · [快速开始](#快速开始) · [配置](#配置) · [Agent 架构](#agent-架构) · [目录结构](#目录结构) · [常用脚本](#常用脚本) · [部署](#部署到-cloudflare-workers) · [数据与隐私](#数据与隐私)
 
 ## 功能
 
@@ -68,6 +89,7 @@ MAIMEMO_TOKEN='你的 Token' npx -y supergateway --stdio "mcp-server-maimemo" \
 
 跑起来后点「测试连接」，工具即挂载为 `mcp_<服务>_<工具>`。也支持任意 SSE / Streamable HTTP 的远程 MCP 服务（可配请求头）。
 
+> [!NOTE]
 > 浏览器只能走 HTTP/SSE，因此 stdio 服务必须经桥接；HTTPS 页面无法直连 `http://localhost`，请用本地 http 环境或 https 反向代理。
 
 ### 知识库（Obsidian 风格 + Notion 双向同步）
@@ -91,16 +113,23 @@ MAIMEMO_TOKEN='你的 Token' npx -y supergateway --stdio "mcp-server-maimemo" \
 
 ## 快速开始
 
-要求 Node.js `>= 22.12.0`。
+### 1. 安装并启动
+
+> [!IMPORTANT]
+> 需要 Node.js `>= 22.12.0`。
 
 ```bash
 npm ci
 npm run dev
 ```
 
+### 2. 配置模型
+
 打开终端提示的地址，在「设置 → 模型 API」填写 OpenAI 兼容接口、API Key 与模型名即可开始对话。所有配置只保存在当前浏览器。
 
-可选：启动本地 Worker 以使用 DeepSeek 网页搜索代理、Live2D 资源与后端 API 代理：
+### 3. 可选：启动本地 Worker
+
+如需使用 DeepSeek 网页搜索代理、Live2D 资源与后端 API 代理，请另开终端运行：
 
 ```bash
 npm run build
@@ -123,7 +152,7 @@ Vite 会把 `/api/deepseek/*` 转发到本地 Worker，可用 `DEEPSEEK_PROXY_OR
 
 ## Agent 架构
 
-```
+```text
 用户消息
   → transformContext   长对话裁剪（fitMessages，60k 字符预算）
   → prepareRequest     热更新工具、收尾轮清空工具
@@ -137,7 +166,7 @@ Vite 会把 `/api/deepseek/*` 转发到本地 Worker，可用 `DEEPSEEK_PROXY_OR
 
 ## 目录结构
 
-```
+```text
 src/
 ├─ components/          # 对话、Agent 面板、知识库、学习、Live2D、设置等页面
 ├─ lib/
