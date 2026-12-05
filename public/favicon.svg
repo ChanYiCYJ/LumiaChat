@@ -1,28 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Lumia Chat">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="title desc">
+  <title id="title">Lumia Chat</title>
+  <desc id="desc">A minimal anime girl with dark purple hair, bright eyes, and a golden star hair clip.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#243244"/>
-      <stop offset="1" stop-color="#0b1220"/>
+    <linearGradient id="background" x1="20" y1="10" x2="108" y2="120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8F4FF" />
+      <stop offset="1" stop-color="#E5F2FF" />
     </linearGradient>
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    <linearGradient id="hair" x1="42" y1="22" x2="91" y2="109" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6C6186" />
+      <stop offset="1" stop-color="#40394F" />
     </linearGradient>
-    <radialGradient id="glow" cx="0.42" cy="0.38" r="0.62">
-      <stop offset="0" stop-color="#fff7d6"/>
-      <stop offset="1" stop-color="#f5a524"/>
-    </radialGradient>
+    <linearGradient id="face" x1="64" y1="34" x2="64" y2="99" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF9F5" />
+      <stop offset="1" stop-color="#FFECE6" />
+    </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
-  <rect width="64" height="64" rx="15" fill="url(#sheen)"/>
-  <path
-    d="M24 15.5v26a6.5 6.5 0 0 0 6.5 6.5H45"
-    fill="none"
-    stroke="#ffffff"
-    stroke-width="8"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-  <circle cx="46.5" cy="17.5" r="7" fill="#f5a524" opacity="0.16" />
-  <circle cx="46.5" cy="17.5" r="4.5" fill="url(#glow)" />
+
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#background)" />
+  <circle cx="101" cy="27" r="13" fill="#FFFFFF" opacity="0.52" />
+  <circle cx="24" cy="91" r="10" fill="#DCD5FA" opacity="0.34" />
+
+  <!-- Back hair and shoulders keep the portrait readable at favicon size. -->
+  <path d="M27 102V63C27 35 42 18 64 18C87 18 102 36 102 63V102C91 111 79 114 64 114C48 114 36 110 27 102Z" fill="url(#hair)" />
+  <path d="M34 124C36 110 46 103 57 102H71C83 103 93 110 95 124Z" fill="#A99DEA" />
+  <path d="M57 91H72V106H57Z" fill="url(#face)" />
+
+  <path d="M40 54C40 38 50 28 64 28C80 28 90 40 90 56V70C90 88 79 99 64 99C49 99 39 87 39 70V54Z" fill="url(#face)" />
+
+  <!-- Side locks and a single sweeping fringe avoid visual clutter. -->
+  <path d="M36 49C29 69 32 92 43 105L49 98C41 86 40 69 43 57Z" fill="url(#hair)" />
+  <path d="M91 49C99 69 96 92 84 106L78 99C87 86 89 69 86 56Z" fill="url(#hair)" />
+  <path d="M33 61C29 38 43 20 64 20C86 20 100 37 96 59L88 63C88 52 84 41 78 34C72 45 60 54 42 58L39 70L34 67Z" fill="url(#hair)" />
+  <path d="M42 37C48 28 56 25 64 25" fill="none" stroke="#9589AE" stroke-width="3" stroke-linecap="round" opacity="0.7" />
+
+  <!-- Large, sparse features remain legible when scaled down. -->
+  <path d="M45 67C48 62 54 61 58 66C56 73 49 74 45 67Z" fill="#FFFFFF" stroke="#493F5E" stroke-width="1.7" stroke-linejoin="round" />
+  <path d="M70 66C74 61 80 62 83 67C79 74 72 73 70 66Z" fill="#FFFFFF" stroke="#493F5E" stroke-width="1.7" stroke-linejoin="round" />
+  <ellipse cx="52" cy="67" rx="3.4" ry="5" fill="#8173D8" />
+  <ellipse cx="76" cy="67" rx="3.4" ry="5" fill="#8173D8" />
+  <ellipse cx="52" cy="69" rx="1.7" ry="2.5" fill="#493F5E" />
+  <ellipse cx="76" cy="69" rx="1.7" ry="2.5" fill="#493F5E" />
+  <circle cx="50.8" cy="64.8" r="1.35" fill="#FFFFFF" />
+  <circle cx="74.8" cy="64.8" r="1.35" fill="#FFFFFF" />
+  <ellipse cx="46" cy="78" rx="4.8" ry="2.1" fill="#F3AEBB" opacity="0.48" />
+  <ellipse cx="82" cy="78" rx="4.8" ry="2.1" fill="#F3AEBB" opacity="0.48" />
+  <path d="M60 82Q64 86 68 82" fill="none" stroke="#C87C89" stroke-width="1.8" stroke-linecap="round" />
+
+  <!-- Lumia's signature light becomes a small golden star hair clip. -->
+  <path d="M89 30L91.4 35L97 35.8L93 39.7L94 45.2L89 42.6L84 45.2L85 39.7L81 35.8L86.6 35Z" fill="#FFC966" stroke="#FFF3C8" stroke-width="1.2" stroke-linejoin="round" />
+  <circle cx="96" cy="27" r="2" fill="#FFFFFF" />
+
+  <path d="M52 105L64 115L76 105" fill="none" stroke="#F8F6FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M64 116L65.2 118.5L68 118.8L66 120.7L66.5 123.4L64 122.1L61.5 123.4L62 120.7L60 118.8L62.8 118.5Z" fill="#FFE09A" />
 </svg>
