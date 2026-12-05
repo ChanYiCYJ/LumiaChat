@@ -1717,7 +1717,7 @@ export function AIChat({
   /** 实际生效头像：本机自定义优先，其次站点配置；两者都无时不渲染任何占位 */
   const avatar = userAvatar || config.avatar || undefined;
   useEffect(() => {
-    setPageFavicon(avatar || settings.avatar || "/lumia-avatar.jpg");
+    setPageFavicon(avatar || settings.avatar || "/lumia-avatar.png");
   }, [avatar, settings.avatar]);
   const setAvatarPersist = (v: string) => {
     if (!saveAvatar(pageId, v)) return;

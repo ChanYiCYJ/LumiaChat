@@ -20,7 +20,7 @@ interface SiteContextValue {
 const DEFAULT_SETTINGS: SiteSettings = {
   title: "Lumia",
   ltitle: "记录技术、生活与思考",
-  avatar: "/lumia-avatar.jpg",
+  avatar: "/lumia-avatar.png",
   background: "https://api.1314.cool/bingimg",
   footer: "© Lumia · Powered by FastAPI + React",
   allow_register: "1",

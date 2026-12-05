@@ -27,7 +27,7 @@ export function avatarKey(pageId: number): string {
  * - 空 → null（= 不展示头像）
  * - data:image/... → 原样返回（上传后压缩的图片）
  * - http(s):// → 原样返回（外链图片）
- * - /xxx → 站内相对路径（如 /lumia-avatar.jpg）
+ * - /xxx → 站内相对路径（如 /lumia-avatar.png）
  * - 其他（javascript:、file:、纯文本）→ null，避免 XSS / 无效资源
  */
 export function normalizeAvatar(

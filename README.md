@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/lumia-avatar.jpg" alt="Lumia Chat 二次元少女 Logo" width="112" />
+  <img src="public/lumia-avatar.png" alt="Lumia Chat 黑白二次元少女 Logo" width="112" />
 
   <h1>Lumia Chat</h1>
 
