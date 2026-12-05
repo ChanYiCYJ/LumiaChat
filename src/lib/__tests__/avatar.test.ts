@@ -27,7 +27,7 @@ describe("avatar normalize", () => {
     expect(normalizeAvatar("  http://example.com/a.jpg  ")).toBe(
       "http://example.com/a.jpg",
     );
-    expect(normalizeAvatar("/favicon.svg")).toBe("/favicon.svg");
+    expect(normalizeAvatar("/lumia-avatar.jpg")).toBe("/lumia-avatar.jpg");
   });
 
   it("拒绝危险或非法协议", () => {

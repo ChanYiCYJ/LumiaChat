@@ -148,14 +148,14 @@ export function resolveAsset(url: string | null | undefined): string {
     return url;
   const origin = apiOrigin();
   // 只给后端静态资源（/static/...）拼后端源；
-  // 站点自有资源（如 /favicon.svg）必须保持同源，否则会被 VITE_MEDIA_BASE 指向主站图标。
+  // 站点自有资源（如 /lumia-avatar.jpg）必须保持同源，否则会被 VITE_MEDIA_BASE 指向主站图标。
   if (origin && url.startsWith("/static/")) return `${origin}${url}`;
   return url;
 }
 
 /** Update the browser-tab icon and keep its MIME type in sync with the image. */
 export function setPageFavicon(url: string | null | undefined): void {
-  const href = resolveAsset(url) || "/favicon.svg";
+  const href = resolveAsset(url) || "/lumia-avatar.jpg";
   let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
   if (!link) {
     link = document.createElement("link");
