@@ -200,7 +200,8 @@ export function startLearning(input: StartLearningInput): boolean {
   ratedKeys.clear();
   state = {
     status: "active",
-    mode: input.mode || "focused",
+    // 学习卡片默认直接进入 AI 消息流（compact），不再自动弹出专注层
+    mode: input.mode || "compact",
     title: input.title?.trim() || "复习",
     subjectId: input.subjectId,
     nodeId: input.nodeId,

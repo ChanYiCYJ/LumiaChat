@@ -123,8 +123,6 @@ import { LearningCard } from "./LearningCard";
 import { loadSubjects } from "../lib/study";
 import { cardsForNode, dueCards } from "../lib/srs";
 import {
-  pauseLearning,
-  setLearningMode,
   startLearning,
   useLearningState,
 } from "../lib/learning/session";
@@ -1599,15 +1597,6 @@ export function AIChat({
   useEffect(() => {
     initLearningLive2dBridge();
   }, []);
-  // 专注层：Esc 收起（保留进度）
-  useEffect(() => {
-    if (learning.mode !== "focused" || learning.status === "idle") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") pauseLearning();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [learning.mode, learning.status]);
   /** 手机布局检测（沉浸 Live2D 模式仅手机） */
   const [isMobile, setIsMobile] = useState(() =>
     typeof window === "undefined" ? false : window.innerWidth < 1024,
@@ -2608,7 +2597,9 @@ export function AIChat({
   }, []);
   useEffect(() => {
     if (stick) autoScroll();
-  }, [messages, stick, autoScroll]);
+    // 学习卡片作为消息流的一部分：开始/揭晓/推进时同样跟随到底部，
+    // 保证卡片展开后操作区仍在视野内（列表位置保持由 stick 控制）
+  }, [messages, stick, autoScroll, learning.status, learning.index, learning.revealed]);
 
   // 手机键盘（依赖数组：autoScroll 稳定后只绑定一次，不再每次渲染重新绑定/解绑）
   useEffect(() => {
@@ -4653,7 +4644,9 @@ export function AIChat({
       </div>
 
       {/* 消息区：普通模式铺满；Live2D 沉浸模式在角色下方用同一份消息承载对话 */}
-      {(!live2dImmersive || messages.length > 0) && (
+      {(!live2dImmersive ||
+        messages.length > 0 ||
+        learning.status !== "idle") && (
         <>
           {/* 消息区（水印暗纹已移除：保持编辑式留白，不做 AI 味装饰） */}
           <div
@@ -4662,17 +4655,12 @@ export function AIChat({
               (live2dImmersive ? "mt-auto shrink-0 px-3 pb-1" : "flex-1")
             }
           >
-            {live2dImmersive && learning.status !== "idle" && (
-              <div className="mb-1.5 rounded-card border border-line/60 bg-surface/92 px-3.5 py-2.5 shadow-soft backdrop-blur-md">
-                <LearningCard variant="dock" />
-              </div>
-            )}
             <div
               ref={msgListRef}
               onScroll={onScroll}
               className={
                 live2dImmersive
-                  ? "z-10 max-h-[40vh] overflow-y-auto overscroll-contain rounded-card border border-line/60 bg-surface/92 px-1 shadow-soft backdrop-blur-md animate-[kslideUp_0.3s_ease-out]"
+                  ? "z-10 max-h-[min(34dvh,300px)] overflow-y-auto overscroll-contain rounded-card border border-line/60 bg-surface/92 px-1 shadow-soft backdrop-blur-md animate-[kslideUp_0.3s_ease-out]"
                   : "absolute inset-0 z-10 overflow-y-auto"
               }
             >
@@ -4781,13 +4769,30 @@ export function AIChat({
                     )}
                   </>
                 )}
+                {/* Anki 学习：作为消息流里的一种特殊消息，原地更新，不另起面板/弹窗 */}
+                {learning.status !== "idle" && (
+                  <div className="group flex chat-message-enter gap-3 py-3 sm:py-4">
+                    {avatar && (
+                      <img
+                        src={avatar}
+                        alt={config.botName || "AI"}
+                        className="mt-0.5 h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-line/60"
+                      />
+                    )}
+                    <div className="min-w-0 max-w-[72ch] flex-1">
+                      <LearningCard />
+                    </div>
+                  </div>
+                )}
                 <div ref={bottomRef} />
               </div>
             </div>
           </div>
         </>
       )}
-      {live2dImmersive && messages.length === 0 && (
+      {live2dImmersive &&
+        messages.length === 0 &&
+        learning.status === "idle" && (
         <div className="flex min-h-0 flex-1 items-end justify-center pb-2">
           <p className="rounded-full bg-surface/80 px-3.5 py-1.5 text-[11.5px] text-fg-muted shadow-soft backdrop-blur-md">
             和 {config.botName || "Lumia"} 说点什么
@@ -4808,28 +4813,6 @@ export function AIChat({
         }
       >
         <div className="mx-auto w-full max-w-3xl">
-          {/* 紧凑学习态：不打断聊天，一键回到专注背诵 */}
-          {!live2dImmersive &&
-            learning.status !== "idle" &&
-            learning.mode === "compact" && (
-              <button
-                onClick={() => setLearningMode("focused")}
-                className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded-control border border-line bg-surface px-3 py-1.5 text-left transition hover:border-accent/30 hover:bg-sunken/60"
-              >
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-                <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg">
-                  {learning.title}
-                </span>
-                <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">
-                  {learning.status === "completed"
-                    ? "已完成"
-                    : `${Math.min(learning.index + 1, learning.cardIds.length)}/${learning.cardIds.length}`}
-                </span>
-                <span className="shrink-0 text-[10px] text-accent">
-                  {learning.status === "completed" ? "查看" : "继续背诵"}
-                </span>
-              </button>
-            )}
           {/* 可关闭的圆角小卡片（网络模式 search/view / 附加文件 / 搜索中） */}
 
           {/* KB附件卡片 */}
@@ -5665,34 +5648,6 @@ export function AIChat({
           </>,
           document.body,
         )}
-      {/* 专注背诵层：与 Live2D / 聊天共享同一学习会话，关闭只收起不丢进度 */}
-      {learning.mode === "focused" && learning.status !== "idle" && (
-        <div
-          className="fixed inset-0 z-[92] flex items-end justify-center bg-black/30 backdrop-blur-sm sm:items-center sm:p-6"
-          onClick={() => pauseLearning()}
-          role="dialog"
-          aria-modal="true"
-          aria-label="专注背诵"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[520px] animate-[kslideUp_0.28s_var(--ease-soft)] overflow-hidden rounded-t-card border border-line bg-surface pb-[env(safe-area-inset-bottom)] shadow-float sm:rounded-card sm:pb-0"
-          >
-            <LearningCard
-              variant="focus"
-              onEnterLive2D={
-                l2dEnabled
-                  ? () => {
-                      setLearningMode("live2d");
-                      setAgentTab("live2d");
-                      setAgentOpen(!isMobile);
-                    }
-                  : undefined
-              }
-            />
-          </div>
-        </div>
-      )}
       <ConfirmDialog
         open={!!confirmSession}
         title="删除会话"
