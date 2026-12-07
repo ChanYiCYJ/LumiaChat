@@ -112,7 +112,7 @@ import {
 } from "../lib/chatSettings";
 import { clearAvatar, loadAvatar, saveAvatar } from "../lib/avatar";
 import { LocalApiModal } from "./LocalApiModal";
-import { btnPrimary } from "./ui";
+import { LocalApiForm } from "./LocalApiForm";
 import { ArticleComposerModal } from "./ArticleComposerModal";
 import { AgentPanel } from "./AgentPanel";
 import { PowerlineFooter } from "./PowerlineFooter";
@@ -238,6 +238,7 @@ import { buildCrossSessionDigest } from "../lib/crossSession";
 import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
+import { ConsentPage } from "./ConsentPage";
 
 interface Message {
   role: "user" | "assistant";
@@ -4352,114 +4353,19 @@ export function AIChat({
 
   if (!consented) {
     return (
-      // 手机：整屏 sheet（无外边距）+ 须知区独立滚动 + 底部吸附同意栏；
-      // 桌面（sm+）：居中卡片。父级 #root 已锁 100dvh，h-full 可用。
-      <div className="flex h-full w-full flex-col bg-bg sm:items-center sm:justify-center sm:p-6">
-        <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-xl sm:animate-[kpop_0.35s_ease-out] sm:rounded-sheet sm:border sm:border-line">
-          {/* 顶部：纯文字欢迎（无渐变、无彩色图标） */}
-          <header className="shrink-0 animate-[kfade_0.3s_ease-out_both] border-b border-line px-5 pb-3.5 pt-safe text-center sm:px-6 sm:pt-6">
-            <h1 className="text-[17px] font-semibold tracking-tight text-fg">
-              {config.botName || "AI 助手"}
-            </h1>
-            <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
-              开始使用前，请阅读并同意以下须知
-            </p>
-          </header>
-
-          {/* 须知区：手机独立滚动，底栏按钮始终可见 */}
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
-            <section className="rounded-card border border-line bg-sunken p-3">
-              <p className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
-                <span className="h-3 w-0.5 rounded-full bg-line-strong" />
-                数据与隐私
-              </p>
-              <ul className="mt-1.5 space-y-1 text-[13px] leading-relaxed text-fg-muted">
-                <li>
-                  对话记录和设置默认保存在本机；启用云端备份或 Notion
-                  时，相关内容会发送到对应服务。
-                </li>
-                <li>
-                  自定义 API
-                  密钥保存在本机，发起对话时会发送给您配置的模型服务商。
-                </li>
-              </ul>
-            </section>
-            <section className="rounded-card border border-line bg-sunken p-3">
-              <p className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
-                <span className="h-3 w-0.5 rounded-full bg-line-strong" />
-                内容声明
-              </p>
-              <ul className="mt-1.5 space-y-1 text-[13px] leading-relaxed text-fg-muted">
-                <li>
-                  AI
-                  回复由第三方模型生成，仅供参考，请自行判断准确性，重要信息请核实。
-                </li>
-                <li>受 Token 额度限制，回复长度或频率可能受限。</li>
-                <li>
-                  请勿输入密码、身份证号等个人敏感信息；请勿生成违法违规内容。
-                </li>
-                <li>
-                  AI 会以 Live2D
-                  虚拟形象与你互动，表情与动作在本机实时渲染，不额外上传数据。
-                </li>
-                <li>
-                  联网搜索 /
-                  文章生成等工具会在您发起时获取公开网页信息，仅用于本次回答。
-                </li>
-              </ul>
-            </section>
-            <section className="rounded-card border border-line bg-sunken p-3">
-              <p className="flex items-center gap-1.5 text-[13px] font-semibold text-fg">
-                <span className="h-3 w-0.5 rounded-full bg-line-strong" />
-                联系与反馈
-              </p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-fg-muted">
-                如有问题或建议，欢迎到{" "}
-                <a
-                  href="https://github.com/ChanYiCYJ/lumia-chat/issues"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-accent underline-offset-2 hover:underline"
-                >
-                  GitHub Issues
-                </a>{" "}
-                反馈。
-              </p>
-            </section>
-          </div>
-
-          {/* 底部吸附同意栏：手机不滚动即可点，安全区避让 Home 指示条 */}
-          <div className="shrink-0 animate-[kfade_0.3s_ease-out_both] border-t border-line bg-surface px-4 pb-safe pt-3 sm:px-6">
-            <button
-              onClick={() => {
-                setConsented(true);
-                try {
-                  localStorage.setItem(
-                    STORAGE_PREFIX + "consent_" + pageId,
-                    "1",
-                  );
-                } catch {}
-              }}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-control border border-line-strong bg-surface px-4 text-sm font-medium text-fg transition hover:bg-sunken active:scale-[0.99]"
-            >
-              <svg
-                className="h-4 w-4 text-fg-muted"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              我已阅读并同意 · 开始对话
-            </button>
-          </div>
-        </div>
-      </div>
+      <ConsentPage
+        botName={config.botName || "AI 助手"}
+        avatar={avatar}
+        onAgree={() => {
+          setConsented(true);
+          try {
+            localStorage.setItem(
+              STORAGE_PREFIX + "consent_" + pageId,
+              "1",
+            );
+          } catch {}
+        }}
+      />
     );
   }
 
@@ -4486,45 +4392,80 @@ export function AIChat({
   }
 
   if (!effCfg.endpoint || !effCfg.apiKey || !effCfg.model) {
-    return (
-      <>
-        {/* 未配置引导也要渲染 LocalApiModal，否则「在本机配置模型 API」点了弹窗打不开 */}
-        <LocalApiModal
-          open={apiModalOpen}
-          onClose={() => setApiModalOpen(false)}
-          pageId={pageId}
-          botName={config.botName || "AI"}
-          onSaved={onCustomSaved}
-        />
-        <div className="flex h-full w-full items-center justify-center px-4 pb-safe pt-safe">
-          <div className="w-full max-w-md rounded-card border border-dashed border-line bg-sunken p-6 text-center sm:p-8">
-            <p className="text-sm font-medium text-fg">AI 对话未配置</p>
-            <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
-              填写接口地址、API Key 与模型即可开始对话（仅保存在本机）。
-            </p>
-            {!canManage && customApiEnabled ? (
-              <button
-                onClick={() => setApiModalOpen(true)}
-                className={`mt-4 w-full ${btnPrimary}`}
-              >
-                在本机配置模型 API
-              </button>
-            ) : (
-              <p className="mt-2 text-[13px] text-fg-muted">
-                请在后台「AI 管理」中配置。
+    if (!canManage && customApiEnabled) {
+      // 未配置模型：直接把「接入模型」作为一页，而不是空白卡片 + 弹窗
+      return (
+        <div className="flex h-full w-full flex-col bg-bg">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="mx-auto w-full max-w-[34rem] animate-[kfade_0.3s_ease-out_both] px-6 pb-10 pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.75rem))] sm:pt-14">
+              <div className="flex items-center gap-2.5">
+                {avatar ? (
+                  <img
+                    src={avatar}
+                    alt=""
+                    className="h-8 w-8 shrink-0 rounded-[10px] object-cover"
+                  />
+                ) : (
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-brand text-on-brand">
+                    <svg
+                      className="h-4 w-4"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3.5l1.9 4.6 4.6 1.9-4.6 1.9L12 16.5l-1.9-4.6L5.5 10l4.6-1.9L12 3.5z" />
+                    </svg>
+                  </span>
+                )}
+                <span className="truncate text-[13px] font-medium text-fg">
+                  {config.botName || "AI 助手"}
+                </span>
+              </div>
+
+              <h1 className="mt-7 text-[23px] font-semibold tracking-tight text-fg">
+                连接一个模型
+              </h1>
+              <p className="mt-2 max-w-[30rem] text-[13.5px] leading-6 text-fg-muted">
+                选择服务商并填写 API Key，即可开始对话。配置只保存在本机，之后可以随时在设置中修改。
               </p>
-            )}
+
+              <div className="mt-7">
+                <LocalApiForm
+                  pageId={pageId}
+                  variant="page"
+                  onSaved={onCustomSaved}
+                />
+              </div>
+            </div>
           </div>
         </div>
-      </>
+      );
+    }
+    return (
+      <div className="flex h-full w-full items-center justify-center px-4 pb-safe pt-safe">
+        <div className="w-full max-w-md text-center">
+          <p className="text-sm font-medium text-fg">AI 对话未配置</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
+            请在后台「AI 管理」中配置模型接口后再使用。
+          </p>
+          <Link
+            to="/"
+            className="mt-4 inline-flex min-h-9 items-center text-sm text-accent hover:underline"
+          >
+            返回首页
+          </Link>
+        </div>
+      </div>
     );
   }
 
   const iconBtn =
     "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-200 ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
 
-  /** 手机沉浸：是否有对话内容（普通消息或背诵卡片），决定角色区/消息区的高度分配 */
-  const hasConversation = messages.length > 0 || learning.status !== "idle";
   const lastMsg = messages[messages.length - 1];
   /** AI 回复首个字到达前：在消息位置显示轻量生成态，而不是独立 Loading 卡 */
   const showGenerating =
@@ -4822,51 +4763,38 @@ export function AIChat({
         )}
       </div>
 
-      {/* Live2D 主视觉区：独立区域，不放进任何消息/卡片容器；有对话时与消息区按比例分配高度 */}
+      {/* Live2D 主视觉区：独立区域，固定占用主要纵向空间（不随消息有无伸缩） */}
       {live2dImmersive && (
-        <div
-          className={
-            "relative w-full min-h-0 overflow-hidden " +
-            (hasConversation ? "flex-[1.08_1_0%]" : "flex-1")
-          }
-        >
+        <div className="relative w-full min-h-0 flex-[1.45_1_0%] overflow-hidden landscape:flex-[1.1_1_0%]">
           <Live2DBackground />
-          {/* 角色与消息区的柔和过渡，避免生硬切边 */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-bg to-transparent" />
-          {!hasConversation && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center">
-              <p className="rounded-full bg-surface/70 px-3.5 py-1.5 text-[11.5px] text-fg-muted shadow-soft backdrop-blur-md">
-                和 {config.botName || "Lumia"} 说点什么
-              </p>
-            </div>
-          )}
         </div>
       )}
 
-      {/* 消息区：普通模式铺满；手机沉浸为角色下方的自然消息流（单一滚动容器） */}
-      {(!live2dImmersive || hasConversation) && (
+      {/* 消息区：普通模式铺满；手机沉浸为角色下方自然衔接的消息流（单一滚动容器，高度固定占比） */}
+      <div
+        className={
+          "relative min-h-0 " +
+          (live2dImmersive
+            ? "flex-[0.82_1_0%] overflow-hidden landscape:flex-[0.95_1_0%]"
+            : "flex-1")
+        }
+      >
         <div
+          ref={msgListRef}
+          onScroll={onScroll}
           className={
-            "relative min-h-0 " +
-            (live2dImmersive ? "flex-[0.92_1_0%] overflow-hidden" : "flex-1")
+            live2dImmersive
+              ? "h-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-contain px-3 pb-1 pt-1 [mask-image:linear-gradient(to_bottom,transparent,black_12px)] [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_12px)]"
+              : "absolute inset-0 z-10 overflow-y-auto"
           }
         >
           <div
-            ref={msgListRef}
-            onScroll={onScroll}
             className={
               live2dImmersive
-                ? "h-full overflow-y-auto overscroll-contain px-3 pb-1 pt-1 [mask-image:linear-gradient(to_bottom,transparent,black_12px)] [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_12px)]"
-                : "absolute inset-0 z-10 overflow-y-auto"
+                ? "mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end pb-1"
+                : "mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8"
             }
           >
-            <div
-              className={
-                live2dImmersive
-                  ? "mx-auto w-full max-w-3xl pb-1"
-                  : "mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8"
-              }
-            >
                 {/* 角色设定生成中：加载过程（阻止聊天，输入/发送已禁用） */}
                 {loreLoading && (
                   <LoreLoadingCard
@@ -4874,6 +4802,18 @@ export function AIChat({
                   />
                 )}
                 {messages.length === 0 ? (
+                  live2dImmersive ? (
+                    learning.status === "idle" ? (
+                      <div className="flex animate-[kfade_0.3s_ease-out] flex-col items-center gap-1 pb-3 text-center">
+                        <p className="text-[13px] text-fg-muted">
+                          和 {config.botName || "Lumia"} 说点什么
+                        </p>
+                        <p className="text-[11px] text-fg-muted/70">
+                          角色已经在这里了，随时可以开始
+                        </p>
+                      </div>
+                    ) : null
+                  ) : (
                   <div className="view-enter flex flex-col items-center pt-[14vh] text-center">
                     {avatar && (
                       <img
@@ -4895,6 +4835,7 @@ export function AIChat({
                       }}
                     />
                   </div>
+                  )
                 ) : (
                   <>
                     {messages.map((m, i) => (
@@ -4995,7 +4936,6 @@ export function AIChat({
               </div>
             </div>
           </div>
-      )}
 
       {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸 */}
       <div
