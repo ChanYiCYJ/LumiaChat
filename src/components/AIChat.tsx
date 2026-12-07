@@ -4781,7 +4781,7 @@ export function AIChat({
       >
         <div
           ref={msgListRef}
-          onScroll={onScroll}
+          onScroll={live2dImmersive ? undefined : onScroll}
           className={
             live2dImmersive
               ? "h-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-contain px-3 pb-1 pt-1"
@@ -4838,43 +4838,57 @@ export function AIChat({
                   )
                 ) : (
                   <>
-                    {messages.map((m, i) => (
-                      <MessageItem
-                        key={i}
-                        m={m}
-                        index={i}
-                        isStreamingMsg={
-                          streaming &&
-                          i === messages.length - 1 &&
-                          m.role === "assistant"
-                        }
-                        avatar={avatar}
-                        botName={config.botName || "AI"}
-                        fontSizeCls={fontSizeCls}
-                        speakingIdx={speakingIdx}
-                        ttsOn={ttsOn}
-                        onSpeak={playTTS}
-                        onOpenAgent={handleOpenAgent}
-                        feedbackRating={feedbackRatingMap[i] || 0}
-                        onFeedback={handleMessageFeedback}
-                        busy={loading}
-                        onStudyAsk={handleStudyAsk}
-                        onOpenStudy={handleOpenStudy}
-                        onStudyFocus={handleStudyFocus}
-                        collapsible={live2dImmersive}
-                        bubble={live2dImmersive}
-                        onRetry={retryAssistant}
-                      />
-                    ))}
-                    {/* 手机沉浸：生成态直接出现在 AI 消息位置（轻量三点 + 一句话），首字到达即原地替换 */}
-                    {live2dImmersive && showGenerating && (
-                      <GeneratingBubble
-                        avatar={avatar}
-                        botName={config.botName || "AI"}
-                        label={generatingLabel}
-                        compact
-                      />
-                    )}
+                    {messages.length > 0 &&
+                      !(live2dImmersive && showGenerating) &&
+                      (live2dImmersive
+                        ? learning.status === "idle"
+                          ? messages.slice(-1)
+                          : []
+                        : messages
+                      ).map((m, idx) => {
+                        const i = live2dImmersive
+                          ? messages.length - 1
+                          : idx;
+                        return (
+                          <MessageItem
+                            key={live2dImmersive ? `latest-${i}` : i}
+                            m={m}
+                            index={i}
+                            isStreamingMsg={
+                              streaming &&
+                              i === messages.length - 1 &&
+                              m.role === "assistant"
+                            }
+                            avatar={avatar}
+                            botName={config.botName || "AI"}
+                            fontSizeCls={fontSizeCls}
+                            speakingIdx={speakingIdx}
+                            ttsOn={ttsOn}
+                            onSpeak={playTTS}
+                            onOpenAgent={handleOpenAgent}
+                            feedbackRating={feedbackRatingMap[i] || 0}
+                            onFeedback={handleMessageFeedback}
+                            busy={loading}
+                            onStudyAsk={handleStudyAsk}
+                            onOpenStudy={handleOpenStudy}
+                            onStudyFocus={handleStudyFocus}
+                            collapsible={live2dImmersive}
+                            bubble={live2dImmersive}
+                            onRetry={retryAssistant}
+                          />
+                        );
+                      })}
+                    {/* 手机沉浸：只展示最新一条消息；生成态在消息原位显示，首字到达即替换 */}
+                    {live2dImmersive &&
+                      showGenerating &&
+                      learning.status === "idle" && (
+                        <GeneratingBubble
+                          avatar={avatar}
+                          botName={config.botName || "AI"}
+                          label={generatingLabel}
+                          compact
+                        />
+                      )}
                     {/* 桌面：沿用极简状态行（搜索/生成 + 当前动作 + 条数） */}
                     {!live2dImmersive && loading && (
                       <SearchStatusLine
