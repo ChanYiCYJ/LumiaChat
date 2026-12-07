@@ -115,7 +115,6 @@ import { LocalApiModal } from "./LocalApiModal";
 import { btnPrimary } from "./ui";
 import { ArticleComposerModal } from "./ArticleComposerModal";
 import { AgentPanel } from "./AgentPanel";
-import { PluginsPage } from "./PluginsPage";
 import { PowerlineFooter } from "./PowerlineFooter";
 import { StudyWorkspace } from "./StudyWorkspace";
 import { StudyChatCard } from "./StudyChatCard";
@@ -1602,17 +1601,33 @@ export function AIChat({
   /** 原生工具调用（pi-agent-core Agent 模式）：默认开启，不支持 tools 时自动回退 */
   const [agentNativeTools] = useState(() => loadAgentNativeTools());
   const [apiModalOpen, setApiModalOpen] = useState(false);
-  /** 主区域视图：chat=对话；kb/plugins/settings 为全屏独立页（保留侧边栏+顶栏） */
+  /** 主区域视图：chat=对话；kb/settings/study 为全屏独立页（保留侧边栏+顶栏） */
   const [mainView, setMainView] = useState<
-    "chat" | "kb" | "plugins" | "settings" | "study"
+    "chat" | "kb" | "settings" | "study"
   >("chat");
   /** 学习库当前聚焦的科目（从对话卡片点「学习库」进入时定位） */
   const [studyFocusId, setStudyFocusId] = useState<string | undefined>();
   /** 顶栏高度（全屏页从顶栏下方开始，不遮挡顶栏） */
   const [headerH, setHeaderH] = useState(56);
   const headerRef = useRef<HTMLDivElement>(null);
-  /** 会话搜索 */
+  /** 会话搜索：默认收起，点击会话标题旁的搜索图标才展开 */
   const [wsQuery, setWsQuery] = useState("");
+  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  /** 触摸长按（移动端会话管理入口）：500ms 后打开上下文菜单 */
+  const longPressRef = useRef<{
+    timer: number;
+    fired: boolean;
+    x: number;
+    y: number;
+  } | null>(null);
+  /** 长按打开菜单后抑制随后的 click，避免误切换会话 */
+  const suppressSessionClickRef = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (longPressRef.current) window.clearTimeout(longPressRef.current.timer);
+    },
+    [],
+  );
   /** 会话「更多操作」菜单：行尾 ⋯ 触发，重命名/删除统一收进菜单 */
   const [sessionMenu, setSessionMenu] = useState<{
     id: string;
@@ -3004,22 +3019,17 @@ export function AIChat({
     setEditingSessionId(s.id);
     setEditTitle(s.title);
   }, []);
-  /** 会话行尾 ⋯：在可视范围内弹出重命名/删除菜单 */
-  const openSessionMenu = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
-      e.stopPropagation();
-      const r = e.currentTarget.getBoundingClientRect();
-      const w = 152;
-      const h = 84;
-      const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
-      const top =
-        r.bottom + h + 8 < window.innerHeight
-          ? r.bottom + 6
-          : Math.max(8, r.top - h - 6);
-      setSessionMenu({ id, left, top });
-    },
-    [],
-  );
+  /** 会话上下文菜单：右键 / 长按 / 键盘操作打开，统一承载重命名与删除 */
+  const openSessionMenuAt = useCallback((id: string, r: DOMRect) => {
+    const w = 152;
+    const h = 96;
+    const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    const top =
+      r.bottom + h + 8 < window.innerHeight
+        ? r.bottom + 6
+        : Math.max(8, r.top - h - 6);
+    setSessionMenu({ id, left, top });
+  }, []);
   const commitRename = useCallback(() => {
     if (editingSessionId) {
       saveSessions(
@@ -4253,12 +4263,7 @@ export function AIChat({
   const goNav = useCallback((id: string) => {
     if (id === "chat") {
       setMainView("chat");
-    } else if (
-      id === "kb" ||
-      id === "plugins" ||
-      id === "settings" ||
-      id === "study"
-    ) {
+    } else if (id === "kb" || id === "settings" || id === "study") {
       setMainView(id);
       setAgentOpen(false);
       setAgentEditContent(undefined);
@@ -4273,6 +4278,12 @@ export function AIChat({
   // 「让 AI 继续」：产物详情里的续优化入口，需保持引用稳定（AgentPanel 是 memo 组件）
   const askAgent = useCallback((text: string) => {
     void sendRef.current(text);
+  }, []);
+
+  /** 设置页「插件与集成」里添加插件：回到对话页让 Agent 创建 */
+  const handlePluginAsk = useCallback((text: string) => {
+    setMainView("chat");
+    window.setTimeout(() => void sendRef.current(text), 50);
   }, []);
 
   // 工具调用卡片已从 UI 移除：保持空数据，旧渲染分支自然不生效
@@ -4309,6 +4320,7 @@ export function AIChat({
       avatar,
       onSetAvatar: setAvatarPersist,
       onClearAvatar: clearAvatarPersist,
+      onAsk: handlePluginAsk,
     }),
     [
       pageId,
@@ -4334,6 +4346,7 @@ export function AIChat({
       avatar,
       setAvatarPersist,
       clearAvatarPersist,
+      handlePluginAsk,
     ],
   );
 
@@ -5227,12 +5240,12 @@ export function AIChat({
   );
 
   const sidebar = (
-    <div className="flex h-full w-[272px] flex-col bg-bg pt-[env(safe-area-inset-top)]">
+    <div className="flex h-full w-full flex-col bg-bg pt-[env(safe-area-inset-top)]">
       {/* 顶部：新建会话（唯一主操作）+ 同步中加载指示 */}
-      <div className="px-2.5 pb-1.5 pt-3">
+      <div className="px-3 pb-2 pt-3">
         <button
           onClick={newSession}
-          className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-[13px] font-medium text-on-brand transition duration-200 ease-out hover:opacity-90 active:bg-brand/90"
+          className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-[13px] font-medium text-on-brand transition duration-200 ease-out hover:opacity-90 active:bg-brand/90"
         >
           <svg
             className="h-3.5 w-3.5"
@@ -5270,8 +5283,9 @@ export function AIChat({
           </div>
         )}
       </div>
-      {/* 主导航：对话 / 知识库 / 插件 / 学习 */}
-      <nav className="space-y-px px-2.5 pb-2">
+      {/* 主导航：对话 / 知识库 / 学习（插件已迁移到设置页） */}
+      <nav className="px-3 pb-2.5">
+        <div className="space-y-0.5">
         {(
           [
             { id: "chat", label: "对话", d: "M4 6h16M4 12h16M4 18h10" },
@@ -5279,11 +5293,6 @@ export function AIChat({
               id: "kb",
               label: "知识库",
               d: "M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25",
-            },
-            {
-              id: "plugins",
-              label: "插件",
-              d: "M14.25 6.087c0-.355.186-.676.401-.959.221-.29.349-.634.349-1.003 0-1.036-1.007-1.875-2.25-1.875s-2.25.84-2.25 1.875c0 .369.128.713.349 1.003.215.283.401.604.401.959v0a.64.64 0 01-.657.643 48.39 48.39 0 01-4.163-.3c.186 1.613.293 3.25.315 4.907a.656.656 0 01-.658.663v0c-.355 0-.676-.186-.959-.401a1.647 1.647 0 00-1.003-.349c-1.036 0-1.875 1.007-1.875 2.25s.84 2.25 1.875 2.25c.369 0 .713-.128 1.003-.349.283-.215.604-.401.959-.401v0c.31 0 .609.271.623.58.04.945.1 1.88.179 2.804",
             },
             {
               id: "study",
@@ -5299,10 +5308,10 @@ export function AIChat({
               key={it.id}
               onClick={() => goNav(it.id)}
               className={
-                "group flex h-[30px] w-full cursor-pointer items-center gap-2.5 rounded-control px-2 text-[13px] transition duration-200 ease-out " +
+                "group flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-[13px] transition-colors duration-150 ease-out " +
                 (on
                   ? "bg-accent-soft font-medium text-accent"
-                  : "text-fg-muted hover:bg-sunken/70 hover:text-fg")
+                  : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
               }
             >
               <svg
@@ -5320,52 +5329,114 @@ export function AIChat({
             </button>
           );
         })}
+        </div>
       </nav>
 
-      {/* 历史会话：分区标题 + 搜索（柔和对底色，无边框） */}
-      <div className="flex items-center justify-between px-3.5 pb-1 pt-0.5 text-[10px] font-medium tracking-wider text-fg-muted/60">
-        <span>会话</span>
-        <span className="tabular-nums">{sessions.length}</span>
-      </div>
-      <div className="flex items-center gap-1 px-2.5 pb-2">
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control bg-sunken/70 px-2.5 transition duration-200 focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
-          <svg
-            className="h-3.5 w-3.5 shrink-0 text-fg-muted/80"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M21 21l-4.35-4.35" />
-          </svg>
-          <input
-            value={wsQuery}
-            onChange={(e) => setWsQuery(e.target.value)}
-            placeholder="搜索会话…"
-            className="min-w-0 flex-1 bg-transparent text-xs text-fg outline-none placeholder:text-fg-muted/60"
-          />
-          {wsQuery && (
-            <button
-              onClick={() => setWsQuery("")}
-              className="shrink-0 rounded p-0.5 text-fg-muted/60 transition hover:text-fg"
-              aria-label="清空搜索"
-            >
-              <svg
-                className="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          )}
+      {/* 历史会话：标题 + 数量 + 搜索图标（默认收起，仅保留会话列表空间） */}
+      <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-0.5">
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <span className="text-[11px] font-medium tracking-[0.02em] text-fg-muted">
+            会话
+          </span>
+          <span className="text-[10px] tabular-nums text-fg-muted/45">
+            {sessions.length}
+          </span>
         </div>
+        <button
+          onClick={() => {
+            if (sessionSearchOpen) {
+              setWsQuery("");
+              setSessionSearchOpen(false);
+            } else {
+              setSessionSearchOpen(true);
+            }
+          }}
+          className={
+            "grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-control transition-colors duration-150 " +
+            (sessionSearchOpen
+              ? "bg-accent-soft text-accent"
+              : "text-fg-muted/70 hover:bg-sunken hover:text-fg")
+          }
+          title={sessionSearchOpen ? "关闭搜索" : "搜索会话"}
+          aria-label={sessionSearchOpen ? "关闭会话搜索" : "搜索会话"}
+          aria-expanded={sessionSearchOpen}
+        >
+          {sessionSearchOpen ? (
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            >
+              <path d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          ) : (
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" />
+            </svg>
+          )}
+        </button>
       </div>
-      <div className="flex-1 space-y-px overflow-y-auto overscroll-contain px-2.5 pb-2">
+
+      {/* 搜索展开：淡入 + 高度自然撑开，不挤压下方列表结构 */}
+      {sessionSearchOpen && (
+        <div className="animate-[kfade_0.18s_ease-out] px-3 pb-2 pt-1">
+          <div className="flex h-9 items-center gap-2 rounded-control bg-sunken/70 px-3 transition duration-150 focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
+            <svg
+              className="h-3.5 w-3.5 shrink-0 text-fg-muted/80"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" />
+            </svg>
+            <input
+              autoFocus
+              value={wsQuery}
+              onChange={(e) => setWsQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setWsQuery("");
+                  setSessionSearchOpen(false);
+                }
+              }}
+              placeholder="搜索历史会话…"
+              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-fg-muted/60"
+            />
+            {wsQuery && (
+              <button
+                onClick={() => setWsQuery("")}
+                className="shrink-0 rounded p-0.5 text-fg-muted/60 transition hover:text-fg"
+                aria-label="清空搜索"
+              >
+                <svg
+                  className="h-3 w-3"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-3 pb-2">
         {sessions.length === 0 && (
           <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
             <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-muted/70">
@@ -5390,6 +5461,15 @@ export function AIChat({
             </p>
           </div>
         )}
+        {sessions.length > 0 &&
+          wsQuery.trim() &&
+          !sessions.some((s) =>
+            s.title.toLowerCase().includes(wsQuery.trim().toLowerCase()),
+          ) && (
+            <p className="px-2 py-8 text-center text-[11px] text-fg-muted/70">
+              没有匹配的会话
+            </p>
+          )}
         {sessions
           .map((s, idx) => ({ s, idx }))
           .filter(
@@ -5405,16 +5485,100 @@ export function AIChat({
             return (
               <div
                 key={s.id}
-                onClick={() => selectSession(s.id)}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  if (suppressSessionClickRef.current === s.id) {
+                    suppressSessionClickRef.current = null;
+                    return;
+                  }
+                  selectSession(s.id);
+                }}
+                onKeyDown={(e) => {
+                  if (s.id === editingSessionId) return;
+                  if (
+                    e.key === "ContextMenu" ||
+                    (e.shiftKey && e.key === "F10")
+                  ) {
+                    e.preventDefault();
+                    openSessionMenuAt(
+                      s.id,
+                      (e.currentTarget as HTMLElement).getBoundingClientRect(),
+                    );
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    selectSession(s.id);
+                  }
+                }}
+                onContextMenu={(e) => {
+                  if (s.id === editingSessionId) return;
+                  e.preventDefault();
+                  openSessionMenuAt(
+                    s.id,
+                    (e.currentTarget as HTMLElement).getBoundingClientRect(),
+                  );
+                }}
+                onPointerDown={(e) => {
+                  if (e.pointerType === "mouse" || s.id === editingSessionId)
+                    return;
+                  const el = e.currentTarget as HTMLElement;
+                  if (longPressRef.current)
+                    window.clearTimeout(longPressRef.current.timer);
+                  const timer = window.setTimeout(() => {
+                    if (!longPressRef.current) return;
+                    longPressRef.current.fired = true;
+                    suppressSessionClickRef.current = s.id;
+                    openSessionMenuAt(s.id, el.getBoundingClientRect());
+                  }, 500);
+                  longPressRef.current = {
+                    timer,
+                    fired: false,
+                    x: e.clientX,
+                    y: e.clientY,
+                  };
+                }}
+                onPointerMove={(e) => {
+                  // 滑动超过 10px 视为滚动，取消长按；轻微抖动不误伤
+                  if (longPressRef.current && !longPressRef.current.fired) {
+                    const dx = e.clientX - longPressRef.current.x;
+                    const dy = e.clientY - longPressRef.current.y;
+                    if (dx * dx + dy * dy > 100) {
+                      window.clearTimeout(longPressRef.current.timer);
+                      longPressRef.current = null;
+                    }
+                  }
+                }}
+                onPointerUp={() => {
+                  if (longPressRef.current) {
+                    window.clearTimeout(longPressRef.current.timer);
+                    longPressRef.current = null;
+                  }
+                }}
+                onPointerCancel={() => {
+                  if (longPressRef.current) {
+                    window.clearTimeout(longPressRef.current.timer);
+                    longPressRef.current = null;
+                  }
+                }}
+                onPointerLeave={() => {
+                  if (longPressRef.current) {
+                    window.clearTimeout(longPressRef.current.timer);
+                    longPressRef.current = null;
+                  }
+                }}
                 draggable={!editingSessionId}
                 onDragStart={(e) => handleSessionDragStart(e, idx)}
                 onDragOver={(e) => handleSessionDragOver(e, idx)}
                 onDrop={(e) => handleSessionDrop(e, idx)}
                 onDragEnd={handleSessionDragEnd}
                 title={
-                  active ? "当前会话（可拖动排序）" : "点击切换 · 可拖动排序"
+                  active
+                    ? "当前会话 · 右键/长按管理 · 可拖动排序"
+                    : "点击打开 · 右键/长按管理 · 可拖动排序"
                 }
-                className={`group relative flex h-8 cursor-pointer items-center gap-1.5 rounded-lg pl-2.5 pr-1 text-[13px] transition duration-150 ease-out ${active ? "bg-accent-soft font-medium text-fg" : "text-fg-muted hover:bg-sunken/70 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/30" : ""}`}
+                className={`group relative flex h-10 max-sm:h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-[13.5px] transition-colors duration-150 ease-out ${active ? "bg-accent-soft/80 font-medium text-fg" : "text-fg-muted hover:bg-sunken/60 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/25" : ""}`}
               >
                 {/* 激活态左侧竖条 */}
                 {active && (
@@ -5434,36 +5598,14 @@ export function AIChat({
                     className="min-w-0 flex-1 rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
                   />
                 ) : (
-                  <span className="min-w-0 flex-1 truncate pr-7">
-                    {s.title}
-                  </span>
-                )}
-                {/* 行尾操作：默认隐藏，悬停/移动端常驻；统一收进 ⋯ 菜单 */}
-                {s.id !== editingSessionId && (
-                  <button
-                    onClick={(e) => openSessionMenu(e, s.id)}
-                    className={`absolute right-0.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md bg-gradient-to-l to-transparent pl-1 text-fg-muted/70 opacity-0 transition duration-150 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 max-sm:opacity-100 ${active ? "from-accent-soft via-accent-soft/90" : "from-sunken via-sunken/90"}`}
-                    title="更多操作"
-                    aria-label="更多操作"
-                    aria-haspopup="menu"
-                  >
-                    <svg
-                      className="h-3.5 w-3.5"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                    >
-                      <circle cx="5.5" cy="12" r="1.35" />
-                      <circle cx="12" cy="12" r="1.35" />
-                      <circle cx="18.5" cy="12" r="1.35" />
-                    </svg>
-                  </button>
+                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
                 )}
               </div>
             );
           })}
       </div>
-      {/* 底部：设置入口（单行）+ 主题 + 站点名，不再用卡片堆叠 */}
-      <div className="shrink-0 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5">
+      {/* 底部：设置入口（完整按钮）+ 主题 + 站点名，固定在安全区上方 */}
+      <div className="shrink-0 border-t border-line/50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
         {dailyLimit > 0 && (
           <div className="mb-1 flex items-center justify-between px-2 text-[10px] text-fg-muted/80">
             <span>额度</span>
@@ -5475,14 +5617,14 @@ export function AIChat({
         <button
           onClick={() => goNav("settings")}
           className={
-            "flex h-8 w-full cursor-pointer items-center gap-2 rounded-control px-2 text-left transition duration-200 ease-out " +
+            "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-[13px] transition-colors duration-150 ease-out " +
             (mainView === "settings"
               ? "bg-accent-soft font-medium text-accent"
-              : "text-fg-muted hover:bg-sunken/70 hover:text-fg")
+              : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
           }
         >
           <svg
-            className="h-3.5 w-3.5 shrink-0"
+            className="h-4 w-4 shrink-0"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -5493,15 +5635,15 @@ export function AIChat({
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
           </svg>
-          <span className="flex-1 text-xs">设置</span>
+          <span className="flex-1">设置</span>
         </button>
         {/* 主题切换：Auto / 亮 / 暗 三态（默认 Auto 跟随系统） */}
-        <div className="mt-1 flex items-center gap-0.5 rounded-control bg-sunken/70 p-0.5">
+        <div className="mt-1.5 flex items-center gap-1 rounded-control bg-sunken/70 p-1">
           <button
             onClick={() => setThemeMode("auto")}
             title="自动（跟随系统）"
             aria-label="自动主题"
-            className={`flex flex-1 items-center justify-center rounded-[7px] p-1 transition duration-200 ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-200 ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -5518,7 +5660,7 @@ export function AIChat({
             onClick={() => setThemeMode("light")}
             title="亮色"
             aria-label="亮色主题"
-            className={`flex flex-1 items-center justify-center rounded-[7px] p-1 transition duration-200 ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-200 ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -5538,7 +5680,7 @@ export function AIChat({
             onClick={() => setThemeMode("dark")}
             title="暗色"
             aria-label="暗色主题"
-            className={`flex flex-1 items-center justify-center rounded-[7px] p-1 transition duration-200 ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-200 ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -5575,7 +5717,7 @@ export function AIChat({
       inert={sidebarCollapsed}
       className={
         "hidden shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-[var(--ease-soft)] lg:block " +
-        (sidebarCollapsed ? "w-0 opacity-0" : "w-[272px] opacity-100")
+        (sidebarCollapsed ? "w-0 opacity-0" : "w-[280px] opacity-100")
       }
     >
       <div
@@ -5604,7 +5746,7 @@ export function AIChat({
         onClick={() => setSidebarOpen(false)}
       />
       <div
-        className={`absolute inset-y-0 left-0 w-[272px] bg-bg shadow-float transition-transform duration-300 ease-[var(--ease-soft)] ${
+        className={`absolute inset-y-0 left-0 w-[min(86vw,300px)] bg-bg shadow-float transition-transform duration-300 ease-[var(--ease-soft)] ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -5708,20 +5850,13 @@ export function AIChat({
       {desktopSidebar}
       <div className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col">
         {chatBody}
-        {/* 全屏子页：知识库 / 插件 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
+        {/* 全屏子页：知识库 / 学习库 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
         {mainView !== "chat" && (
           <div
             className="view-enter absolute inset-x-0 bottom-0 z-30 overflow-hidden bg-surface"
             style={{ top: headerH }}
           >
-            {mainView === "plugins" ? (
-              <PluginsPage
-                onAsk={(t) => {
-                  setMainView("chat");
-                  window.setTimeout(() => void sendRef.current(t), 50);
-                }}
-              />
-            ) : mainView === "study" ? (
+            {mainView === "study" ? (
               <StudyWorkspace
                 onAsk={(t) => {
                   setMainView("chat");
