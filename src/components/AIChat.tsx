@@ -543,7 +543,7 @@ const MessageItem = memo(function MessageItem({
             ? `max-w-[85%] rounded-[20px] rounded-br-md bg-accent-soft px-4 py-2.5 leading-relaxed text-fg sm:max-w-[70%] ${fontSizeCls}`
             : `max-w-[72ch] flex-1 leading-relaxed text-fg ${fontSizeCls} ${
                 bubble
-                  ? "rounded-[18px] rounded-tl-md border border-line/50 bg-surface/80 px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] backdrop-blur-md"
+                  ? "rounded-[18px] rounded-tl-md border border-line/60 bg-surface px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                   : ""
               }`
         }`}
@@ -635,7 +635,7 @@ const MessageItem = memo(function MessageItem({
           <div className="mt-1.5 flex items-center gap-2">
             <button
               onClick={() => onRetry?.(index)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line bg-surface/80 px-2.5 py-1 text-[11px] font-medium text-fg-muted backdrop-blur-sm transition duration-150 hover:text-fg active:scale-[0.98]"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted transition duration-150 hover:text-fg active:scale-[0.98]"
             >
               <svg
                 className="h-3 w-3"
@@ -4784,7 +4784,7 @@ export function AIChat({
           onScroll={onScroll}
           className={
             live2dImmersive
-              ? "h-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-contain px-3 pb-1 pt-1 [mask-image:linear-gradient(to_bottom,transparent,black_12px)] [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_12px)]"
+              ? "h-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-contain px-3 pb-1 pt-1"
               : "absolute inset-0 z-10 overflow-y-auto"
           }
         >
