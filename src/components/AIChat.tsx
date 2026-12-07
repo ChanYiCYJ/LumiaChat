@@ -402,18 +402,16 @@ function CollapsibleBody({
   children: React.ReactNode;
 }) {
   const innerRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
-  const [fullH, setFullH] = useState<number | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     const el = innerRef.current;
     if (!el) return;
     const measure = () => {
-      const h = el.scrollHeight;
-      setFullH(h);
-      setOverflowing(h > COLLAPSE_MAX_H + 16);
+      setOverflowing(el.scrollHeight > COLLAPSE_MAX_H + 16);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -422,6 +420,11 @@ function CollapsibleBody({
     return () => ro.disconnect();
   }, [enabled, streaming]);
 
+  // 收起时回到消息开头，避免下次展开或折叠预览停留在上一次的阅读位置。
+  useEffect(() => {
+    if (!expanded && scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [expanded]);
+
   if (!enabled) return <>{children}</>;
 
   const clamped = overflowing && !expanded;
@@ -429,12 +432,20 @@ function CollapsibleBody({
   return (
     <div>
       <div
-        className="overflow-hidden transition-[max-height] duration-300 ease-[cubic-bezier(.22,1,.36,1)]"
+        ref={scrollRef}
+        className={
+          "transition-[max-height] duration-300 ease-[cubic-bezier(.22,1,.36,1)] " +
+          (expanded && !clamped
+            ? // 展开后只让正文区域自己滚动；不再依赖整页/消息列表滚动，
+              // 也不会被外层 max-h + overflow-hidden 裁掉后半段。
+              "overflow-y-auto overscroll-contain [touch-action:pan-y] [-webkit-overflow-scrolling:touch]"
+            : "overflow-hidden")
+        }
         style={{
           maxHeight: clamped
             ? COLLAPSE_MAX_H
-            : expanded && fullH
-              ? fullH + 4
+            : expanded
+              ? "min(46dvh, 560px)"
               : undefined,
         }}
       >
@@ -4816,7 +4827,7 @@ export function AIChat({
         className={
           "relative z-10 min-h-0 " +
           (live2dImmersive
-            ? "shrink-0 max-h-[52dvh] overflow-hidden landscape:max-h-[56dvh]"
+            ? "shrink-0 max-h-[64dvh] overflow-hidden landscape:max-h-[60dvh]"
             : "flex-1")
         }
       >
@@ -5242,11 +5253,12 @@ export function AIChat({
 
   const sidebar = (
     <div className="flex h-full w-full flex-col bg-bg pt-[env(safe-area-inset-top)]">
-      {/* 顶部：新建会话（唯一主操作）+ 同步中加载指示 */}
-      <div className="px-3 pb-2 pt-3">
+      {/* 顶部操作：新建会话（主操作）+ 会话搜索，始终同一行 */}
+      <div className="px-3 pb-1.5 pt-3">
+        <div className="flex items-center gap-2">
         <button
           onClick={newSession}
-          className="flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-[13px] font-medium text-on-brand transition duration-200 ease-out hover:opacity-90 active:bg-brand/90"
+          className="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-[13px] font-medium text-on-brand transition duration-200 ease-out hover:opacity-90 active:bg-brand/90"
         >
           <svg
             className="h-3.5 w-3.5"
@@ -5259,90 +5271,6 @@ export function AIChat({
           </svg>
           新建会话
         </button>
-        {syncStatus.state === "syncing" && (
-          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-[11px] text-fg-muted">
-            <svg
-              className="h-3 w-3 animate-spin text-warning"
-              viewBox="0 0 24 24"
-              fill="none"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-              />
-            </svg>
-            正在同步到 Notion…
-          </div>
-        )}
-      </div>
-      {/* 主导航：对话 / 知识库 / 学习（插件已迁移到设置页） */}
-      <nav className="px-3 pb-2.5">
-        <div className="space-y-0.5">
-        {(
-          [
-            { id: "chat", label: "对话", d: "M4 6h16M4 12h16M4 18h10" },
-            {
-              id: "kb",
-              label: "知识库",
-              d: "M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25",
-            },
-            {
-              id: "study",
-              label: "学习库",
-              d: "M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422A12.083 12.083 0 0112 21a12.08 12.08 0 01-6.16-10.422L12 14z",
-            },
-          ] as const
-        ).map((it) => {
-          const on =
-            mainView === it.id || (it.id === "chat" && mainView === "chat");
-          return (
-            <button
-              key={it.id}
-              onClick={() => goNav(it.id)}
-              className={
-                "group flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-[13px] transition-colors duration-150 ease-out " +
-                (on
-                  ? "bg-accent-soft font-medium text-accent"
-                  : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
-              }
-            >
-              <svg
-                className="h-4 w-4 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d={it.d} />
-              </svg>
-              {it.label}
-            </button>
-          );
-        })}
-        </div>
-      </nav>
-
-      {/* 历史会话：标题 + 数量 + 搜索图标（默认收起，仅保留会话列表空间） */}
-      <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-0.5">
-        <div className="flex min-w-0 items-baseline gap-1.5">
-          <span className="text-[11px] font-medium tracking-[0.02em] text-fg-muted">
-            会话
-          </span>
-          <span className="text-[10px] tabular-nums text-fg-muted/45">
-            {sessions.length}
-          </span>
-        </div>
         <button
           onClick={() => {
             if (sessionSearchOpen) {
@@ -5353,7 +5281,7 @@ export function AIChat({
             }
           }}
           className={
-            "grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-control transition-colors duration-150 " +
+            "grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-control transition-colors duration-150 " +
             (sessionSearchOpen
               ? "bg-accent-soft text-accent"
               : "text-fg-muted/70 hover:bg-sunken hover:text-fg")
@@ -5387,7 +5315,33 @@ export function AIChat({
             </svg>
           )}
         </button>
+        </div>
+        {syncStatus.state === "syncing" && (
+          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-[11px] text-fg-muted">
+            <svg
+              className="h-3 w-3 animate-spin text-warning"
+              viewBox="0 0 24 24"
+              fill="none"
+            >
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+              <path
+                className="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
+            </svg>
+            正在同步到 Notion…
+          </div>
+        )}
       </div>
+      {/* 历史会话：无标题/计数，列表独占中部剩余空间并独立滚动 */}
 
       {/* 搜索展开：淡入 + 高度自然撑开，不挤压下方列表结构 */}
       {sessionSearchOpen && (
@@ -5605,8 +5559,60 @@ export function AIChat({
             );
           })}
       </div>
-      {/* 底部：设置入口（完整按钮）+ 主题 + 站点名，固定在安全区上方 */}
-      <div className="shrink-0 border-t border-line/50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+      {/* 底部导航：知识库 → 学习库 → 设置（两端共享同一份配置与顺序） */}
+      <div className="shrink-0 px-3 pb-1 pt-1.5">
+        <nav className="space-y-0.5">
+          {(
+            [
+              {
+                id: "kb",
+                label: "知识库",
+                d: "M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25",
+              },
+              {
+                id: "study",
+                label: "学习库",
+                d: "M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422A12.083 12.083 0 0112 21a12.08 12.08 0 01-6.16-10.422L12 14z",
+              },
+              {
+                id: "settings",
+                label: "设置",
+                d: "M12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7zm7.4-3.5a7.4 7.4 0 00-.1-1.2l2-1.5-2-3.4-2.3 1a7.6 7.6 0 00-2-1.2L14.7 3h-4l-.3 2.7a7.6 7.6 0 00-2 1.2l-2.3-1-2 3.4 2 1.5a7.4 7.4 0 000 2.4l-2 1.5 2 3.4 2.3-1a7.6 7.6 0 002 1.2l.3 2.7h4l.3-2.7a7.6 7.6 0 002-1.2l2.3 1 2-3.4-2-1.5c.07-.4.1-.8.1-1.2z",
+              },
+            ] as const
+          ).map((it) => {
+            const on = mainView === it.id;
+            return (
+              <button
+                key={it.id}
+                onClick={() => goNav(it.id)}
+                className={
+                  "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-[13px] transition-colors duration-150 ease-out " +
+                  (on
+                    ? "bg-accent-soft font-medium text-accent"
+                    : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
+                }
+              >
+                <svg
+                  className="h-4 w-4 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d={it.d} />
+                </svg>
+                {it.label}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* 底部：主题 + 站点名，固定在安全区上方 */}
+      <div className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
         {dailyLimit > 0 && (
           <div className="mb-1 flex items-center justify-between px-2 text-[10px] text-fg-muted/80">
             <span>额度</span>
@@ -5615,29 +5621,6 @@ export function AIChat({
             </span>
           </div>
         )}
-        <button
-          onClick={() => goNav("settings")}
-          className={
-            "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-[13px] transition-colors duration-150 ease-out " +
-            (mainView === "settings"
-              ? "bg-accent-soft font-medium text-accent"
-              : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
-          }
-        >
-          <svg
-            className="h-4 w-4 shrink-0"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
-          </svg>
-          <span className="flex-1">设置</span>
-        </button>
         {/* 主题切换：Auto / 亮 / 暗 三态（默认 Auto 跟随系统） */}
         <div className="mt-1.5 flex items-center gap-1 rounded-control bg-sunken/70 p-1">
           <button
