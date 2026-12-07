@@ -27,6 +27,8 @@ import {
   saveLive2dModel,
 } from "../lib/live2d";
 import { loadLore } from "../lib/live2dLore";
+import { LearningCard } from "./LearningCard";
+import { useLearningState } from "../lib/learning/session";
 
 /** Live2D 角色设定详情：分项展示世界观/性格/人物资料/朋友关系（深度思考 + 网络搜索生成） */
 function LoreDetail() {
@@ -114,6 +116,8 @@ function LoreDetail() {
 export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
   const { settings } = useSite();
   const containerRef = useRef<HTMLDivElement>(null);
+  /** 学习会话：Anki 内容作为 Live2D 对话框，与聊天/专注层共享进度 */
+  const learning = useLearningState();
   const [core, setCore] = useState<Live2dCoreState>(() => getState());
   /** 角色/资料下拉面板开关 */
   const [panelOpen, setPanelOpen] = useState(false);
@@ -676,6 +680,12 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
           </button>
         </div>
       </div>
+      {/* Live2D 对话框：学习会话进行中时，Anki 卡片直接出现在角色下方 */}
+      {learning.status !== "idle" && (
+        <div className="mx-2 mb-2 shrink-0 rounded-card border border-line bg-surface px-3 py-2">
+          <LearningCard variant="panel" />
+        </div>
+      )}
     </div>
   );
 }

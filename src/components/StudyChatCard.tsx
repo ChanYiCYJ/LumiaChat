@@ -321,12 +321,15 @@ export const StudyChatCard = memo(function StudyChatCard({
   busy,
   onAsk,
   onOpen,
+  onFocus,
 }: {
   card: StudyChatCardRef;
   /** 正在生成别的回复：卡片动作先禁用，避免点了没反应 */
   busy: boolean;
   onAsk: (text: string) => void;
   onOpen: (subjectId?: string) => void;
+  /** 进入专注背诵（practice / review 卡片） */
+  onFocus?: (subjectId?: string, nodeId?: string) => void;
 }) {
   const subjects = useMemo(() => loadSubjects(), [card]);
   const subject = card.subjectId
@@ -363,6 +366,15 @@ export const StudyChatCard = memo(function StudyChatCard({
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-fg">
           {title}
         </span>
+        {!card.pending && !card.error && (card.kind === "review" || card.kind === "practice") && onFocus && (
+          <button
+            onClick={() => onFocus(subject?.id, node?.id)}
+            className="shrink-0 rounded-control bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent transition hover:bg-accent/15"
+            title="进入专注背诵（可切到 Live2D 陪伴）"
+          >
+            专注
+          </button>
+        )}
         <button
           onClick={() => onOpen(subject?.id)}
           className="shrink-0 cursor-pointer text-[10px] text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"

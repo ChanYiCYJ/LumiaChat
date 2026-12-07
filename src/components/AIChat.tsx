@@ -119,6 +119,16 @@ import { PluginsPage } from "./PluginsPage";
 import { PowerlineFooter } from "./PowerlineFooter";
 import { StudyWorkspace } from "./StudyWorkspace";
 import { StudyChatCard } from "./StudyChatCard";
+import { LearningCard } from "./LearningCard";
+import { loadSubjects } from "../lib/study";
+import { cardsForNode, dueCards } from "../lib/srs";
+import {
+  pauseLearning,
+  setLearningMode,
+  startLearning,
+  useLearningState,
+} from "../lib/learning/session";
+import { initLearningLive2dBridge } from "../lib/learning/live2dBridge";
 import {
   cardFromToolResult,
   errorFromToolResult,
@@ -409,6 +419,7 @@ const MessageItem = memo(function MessageItem({
   busy,
   onStudyAsk,
   onOpenStudy,
+  onStudyFocus,
 }: {
   m: Message;
   index: number;
@@ -429,6 +440,8 @@ const MessageItem = memo(function MessageItem({
   onStudyAsk: (text: string) => void;
   /** 打开学习库（AI 后台数据） */
   onOpenStudy: (subjectId?: string) => void;
+  /** 进入专注背诵（练习/复习卡片上的「专注」） */
+  onStudyFocus: (subjectId?: string, nodeId?: string) => void;
 }) {
   /** 回复中的链接（≥2 时渲染「参考来源」卡；流式中不解析，避免每帧扫描） */
   const sourceLinks = useMemo(
@@ -528,6 +541,7 @@ const MessageItem = memo(function MessageItem({
                 busy={busy}
                 onAsk={onStudyAsk}
                 onOpen={onOpenStudy}
+                onFocus={onStudyFocus}
               />
             ))}
           </div>
@@ -1511,6 +1525,21 @@ export function AIChat({
   });
   /** Live2D 功能是否生效（用户开关 + 后台开关） */
   const l2dEnabled = live2dOn && settings.live2d_enable !== "0";
+  /** 统一学习会话：聊天紧凑卡 / 专注层 / Live2D 对话框共享 */
+  const learning = useLearningState();
+  // 学习事件 → 角色动作（只初始化一次；动画失败不影响复习）
+  useEffect(() => {
+    initLearningLive2dBridge();
+  }, []);
+  // 专注层：Esc 收起（保留进度）
+  useEffect(() => {
+    if (learning.mode !== "focused" || learning.status === "idle") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") pauseLearning();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [learning.mode, learning.status]);
   /** 手机布局检测（沉浸 Live2D 模式仅手机） */
   const [isMobile, setIsMobile] = useState(() =>
     typeof window === "undefined" ? false : window.innerWidth < 1024,
@@ -2011,6 +2040,31 @@ export function AIChat({
     setMainView("study");
     setAgentOpen(false);
   }, []);
+
+  /** 练习/复习卡片 → 进入专注背诵（卡片聚合在模块级会话里） */
+  const handleStudyFocus = useCallback(
+    (subjectId?: string, nodeId?: string) => {
+      const subject = subjectId
+        ? loadSubjects().find((s) => s.id === subjectId)
+        : undefined;
+      const node =
+        subject && nodeId
+          ? subject.nodes.find((n) => n.id === nodeId)
+          : undefined;
+      const cards = nodeId ? cardsForNode(nodeId) : dueCards(subjectId);
+      const title = subject
+        ? `${subject.name}${node ? ` · ${node.title}` : ""}`
+        : "全部到期卡片";
+      if (!startLearning({ cards, title, subjectId, nodeId })) {
+        handleStudyAsk(
+          node && subject
+            ? `练习：${subject.name} / ${node.title}`
+            : "今天要复习什么",
+        );
+      }
+    },
+    [handleStudyAsk],
+  );
   // Agent 面板宽度拖拽：拖拽期间直接改 DOM 宽度（不触发 React 重渲染），松手才提交 state
   const onResizeDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -4602,6 +4656,7 @@ export function AIChat({
                         busy={loading}
                         onStudyAsk={handleStudyAsk}
                         onOpenStudy={handleOpenStudy}
+                        onStudyFocus={handleStudyFocus}
                       />
                     ))}
                     {/* 极简执行态：一行状态（搜索/生成 + 当前动作 + 条数），无卡片无骸架 */}
@@ -4667,9 +4722,37 @@ export function AIChat({
         }
       >
         <div className="mx-auto w-full max-w-3xl">
+          {/* 紧凑学习态：不打断聊天，一键回到专注背诵 */}
+          {!live2dImmersive &&
+            learning.status !== "idle" &&
+            learning.mode === "compact" && (
+              <button
+                onClick={() => setLearningMode("focused")}
+                className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded-control border border-line bg-surface px-3 py-1.5 text-left transition hover:border-accent/30 hover:bg-sunken/60"
+              >
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg">
+                  {learning.title}
+                </span>
+                <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">
+                  {learning.status === "completed"
+                    ? "已完成"
+                    : `${Math.min(learning.index + 1, learning.cardIds.length)}/${learning.cardIds.length}`}
+                </span>
+                <span className="shrink-0 text-[10px] text-accent">
+                  {learning.status === "completed" ? "查看" : "继续背诵"}
+                </span>
+              </button>
+            )}
           {/* 沉浸模式：浮空展示 AI 最后一句（Markdown + 工具按钮 + 生成中加载）；新对话时给快捷提示词 */}
           {live2dImmersive && (
             <div className="relative mb-2 animate-[kslideUp_0.3s_ease-out] rounded-card border border-line bg-surface px-3.5 py-2.5 text-sm leading-relaxed text-fg">
+              {/* 学习会话：Anki 卡片作为对话框的一种内容状态，与 AI 台词共用同一容器 */}
+              {learning.status !== "idle" && (
+                <div className="mb-2 border-b border-line/60 pb-2">
+                  <LearningCard variant="dock" />
+                </div>
+              )}
               {loading && !lastAi ? (
                 /* 新对话、生成中：统一分阶段加载打字机（搜索→生成 逐字切换，不再单独漂浮「正在搜索…」） */
                 <div className="flex items-center gap-1.5 text-gray-400 dark:text-gray-500">
@@ -5739,6 +5822,34 @@ export function AIChat({
           </>,
           document.body,
         )}
+      {/* 专注背诵层：与 Live2D / 聊天共享同一学习会话，关闭只收起不丢进度 */}
+      {learning.mode === "focused" && learning.status !== "idle" && (
+        <div
+          className="fixed inset-0 z-[92] flex items-end justify-center bg-black/30 backdrop-blur-sm sm:items-center sm:p-6"
+          onClick={() => pauseLearning()}
+          role="dialog"
+          aria-modal="true"
+          aria-label="专注背诵"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[520px] animate-[kslideUp_0.28s_var(--ease-soft)] overflow-hidden rounded-t-card border border-line bg-surface pb-[env(safe-area-inset-bottom)] shadow-float sm:rounded-card sm:pb-0"
+          >
+            <LearningCard
+              variant="focus"
+              onEnterLive2D={
+                l2dEnabled
+                  ? () => {
+                      setLearningMode("live2d");
+                      setAgentTab("live2d");
+                      setAgentOpen(!isMobile);
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        </div>
+      )}
       <ConfirmDialog
         open={!!confirmSession}
         title="删除会话"
