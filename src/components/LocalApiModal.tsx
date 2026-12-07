@@ -20,8 +20,8 @@ export function LocalApiModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[95] flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="relative flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-sheet border border-line bg-surface sm:max-h-[85dvh] sm:rounded-sheet sm:shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)]">
+      <div className="absolute inset-0 bg-black/25 backdrop-blur-[1px] scrim-in" onClick={onClose} />
+      <div className="modal-in relative flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-sheet border border-line bg-surface sm:max-h-[85dvh] sm:rounded-sheet sm:shadow-float">
         <div className="flex shrink-0 items-center justify-between border-b border-line px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-3">
           <h3 className="text-base font-semibold text-fg">
             自定义模型 · {botName}

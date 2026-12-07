@@ -171,12 +171,14 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="border-b border-line/60 pb-4 last:border-0 last:pb-0">
-      <div className="mb-2 flex items-center gap-1.5 text-fg-muted">
-        {icon && <span className="shrink-0">{SECTION_ICON[icon]}</span>}
-        <h3 className="text-[12px] font-semibold text-fg">{title}</h3>
+    <section className="border-b border-line/60 pb-5 last:border-0 last:pb-0">
+      <div className="mb-2.5 flex items-center gap-1.5 text-fg-muted">
+        {icon && <span className="shrink-0 text-accent">{SECTION_ICON[icon]}</span>}
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
+          {title}
+        </h3>
       </div>
-      <div className="space-y-2">{children}</div>
+      <div className="space-y-2.5">{children}</div>
     </section>
   );
 }
@@ -209,10 +211,10 @@ function Toggle({
         )}
       </span>
       <span
-        className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-accent" : "bg-line-strong"}`}
+        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ease-out ${on ? "bg-accent" : "bg-line-strong"}`}
       >
         <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-all ${on ? "left-[18px]" : "left-0.5"}`}
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-out ${on ? "left-[18px]" : "left-0.5"}`}
         />
       </span>
     </button>
@@ -291,8 +293,8 @@ export function SettingsTab({
         : "适当联网搜索：需要时自动联网搜索快速回答，不生成完整文章";
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-safe sm:p-5">
-      <div className="mx-auto w-full max-w-3xl space-y-4">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-8">
+      <div className="mx-auto w-full max-w-3xl space-y-6">
         {/* 模型 API：置顶，直接展示（不再折叠/不再叫「高级设置」） */}
         <Section title="模型 API" icon="api">
           <div className="space-y-2">
