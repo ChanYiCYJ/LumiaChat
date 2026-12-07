@@ -20,6 +20,33 @@ body {
   animation: kfade var(--dur-base, 220ms) var(--ease-soft, ease-out) both;
 }
 
+/* AI 生成中的轻量三点：缓慢呼吸，不弹跳、不抢占主线程 */
+@keyframes kchatTyping {
+  0%,
+  70%,
+  100% {
+    opacity: 0.28;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 0.9;
+    transform: translateY(-2px);
+  }
+}
+.typing-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: kchatTyping 1.4s var(--ease-soft, ease-in-out) infinite;
+}
+.typing-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.typing-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
 /* ===== 产物详情：面板内正文紧凑排版（全局 .markdown-body 为 18px 文章版式） ===== */
 .kimo-artifact .markdown-body {
   font-size: 13px;
