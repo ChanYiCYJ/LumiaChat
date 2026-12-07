@@ -35,12 +35,17 @@ const GRADES: { grade: Grade; label: string; cls: string }[] = [
   },
 ];
 
-export function LearningCard() {
-  const s = useLearningState();
+export function LearningCard({
+  conversationId,
+}: {
+  /** 背诵严格绑定所属聊天会话：进度只从该会话读取 */
+  conversationId: string;
+}) {
+  const s = useLearningState(conversationId);
   const card = useMemo(
-    () => currentLearningCard(),
+    () => currentLearningCard(conversationId),
     // 会话推进/揭晓时重新读取实时卡片
-    [s.index, s.revealed, s.status, s.startedAt, s.cardIds.length],
+    [conversationId, s.index, s.revealed, s.status, s.startedAt, s.cardIds.length],
   );
 
   if (s.status === "idle") return null;
@@ -58,7 +63,7 @@ export function LearningCard() {
         {done ? `${s.ratings}/${total}` : `${pos}/${total}`}
       </span>
       <button
-        onClick={() => endLearning()}
+        onClick={() => endLearning(conversationId)}
         className="shrink-0 rounded-md px-1 py-0.5 text-[10px] text-fg-muted/70 transition hover:bg-sunken hover:text-fg"
         title="结束本轮学习"
       >
@@ -78,7 +83,7 @@ export function LearningCard() {
           可以继续向 Agent 提问，或结束本轮学习。
         </p>
         <button
-          onClick={() => endLearning()}
+          onClick={() => endLearning(conversationId)}
           className="mt-3 rounded-control bg-brand px-3 py-1.5 text-[12px] font-medium text-on-brand transition hover:opacity-90"
         >
           完成
@@ -117,7 +122,7 @@ export function LearningCard() {
       {/* 操作区：显示答案 / 四档评价 */}
       {!s.revealed ? (
         <button
-          onClick={() => revealAnswer()}
+          onClick={() => revealAnswer(conversationId)}
           className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-[11.5px] font-medium text-fg transition duration-150 hover:bg-sunken hover:text-fg"
         >
           显示答案
@@ -128,7 +133,7 @@ export function LearningCard() {
             {GRADES.map((g) => (
               <button
                 key={g.grade}
-                onClick={() => rateCurrent(g.grade)}
+                onClick={() => rateCurrent(g.grade, conversationId)}
                 className={
                   "cursor-pointer rounded-control border bg-surface px-0.5 py-2 text-center transition duration-150 active:scale-[0.98] " +
                   g.cls
@@ -146,7 +151,7 @@ export function LearningCard() {
               {s.feedback || "按实际回忆程度选择"}
             </span>
             <button
-              onClick={() => skipCurrent()}
+              onClick={() => skipCurrent(conversationId)}
               className="shrink-0 transition hover:text-fg hover:underline underline-offset-2"
             >
               跳过

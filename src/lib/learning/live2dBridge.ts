@@ -12,7 +12,7 @@ import {
   REVEAL_FEEDBACK,
   START_FEEDBACK,
 } from "./feedback";
-import { subscribeLearningEvent } from "./session";
+import { subscribeLearningEvent, getActiveLearningConversation } from "./session";
 
 let inited = false;
 
@@ -28,6 +28,9 @@ export function initLearningLive2dBridge(): void {
   if (inited) return;
   inited = true;
   subscribeLearningEvent((e) => {
+    // 只响应当前展示会话的学习事件：后台会话（如 A 在背诵时切到 B）
+    // 的评分/开始不应让 B 的 Live2D 做动作。
+    if (e.conversationId !== getActiveLearningConversation()) return;
     if (e.type === "started") play(START_FEEDBACK.emotion);
     else if (e.type === "revealed") play(REVEAL_FEEDBACK.emotion);
     else if (e.type === "rated") play(RATING_FEEDBACK[e.grade].emotion);

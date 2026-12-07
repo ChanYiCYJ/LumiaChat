@@ -6,7 +6,7 @@
  *   - anki_start_session / anki_review_action 只操作用户可见的学习会话
  *   - Agent 不自行计算复习时间，普通聊天也不会自动评分
  */
-import type { AgentPlugin } from "./types";
+import type { AgentPlugin, ToolContext } from "./types";
 import { fail, ok } from "./shared";
 import {
   cardsForNode,
@@ -53,7 +53,10 @@ const plugin: AgentPlugin = {
 - 不要凭空说“已经复习 / 已经记住”：真实评分只发生在 anki_review_action 或卡片按钮里，工具结果会返回当前进度。
 `,
 
-  tools: () => [
+  tools: (ctx: ToolContext) => {
+    // 背诵会话严格绑定触发它的聊天会话：后台任务写回原会话，不污染当前页面
+    const conversationId = ctx?.sessionId;
+    return [
     {
       name: "anki_due",
       label: "查看待复习",
@@ -192,6 +195,7 @@ const plugin: AgentPlugin = {
             title,
             subjectId: subject?.id,
             nodeId: node?.id,
+            conversationId,
           })
         )
           fail("没有可背诵的卡片");
@@ -244,42 +248,45 @@ const plugin: AgentPlugin = {
         )
           fail(`未知的学习动作：${action || "(空)"}`);
         if (action === "reveal") {
-          if (!revealAnswer()) fail("当前没有可显示答案的卡片");
-          const c = currentLearningCard();
-          return ok(`答案：${c?.back || ""}\n${learningBrief()}`, {
+          if (!revealAnswer(conversationId)) fail("当前没有可显示答案的卡片");
+          const c = currentLearningCard(conversationId);
+          return ok(`答案：${c?.back || ""}\n${learningBrief(conversationId)}`, {
             revealed: true,
           });
         }
         if (action === "next") {
-          const r = skipCurrent();
+          const r = skipCurrent(conversationId);
           if (!r.ok) fail(r.error || "无法切换下一张");
           return ok(
             r.completed
-              ? `本轮已完成。${learningBrief()}`
-              : `下一张：${r.next?.front || ""}\n${learningBrief()}`,
+              ? `本轮已完成。${learningBrief(conversationId)}`
+              : `下一张：${r.next?.front || ""}\n${learningBrief(conversationId)}`,
             { completed: !!r.completed },
           );
         }
         if (action === "pause") {
-          pauseLearning();
-          return ok(`已暂停，进度保留。${learningBrief()}`, { paused: true });
+          pauseLearning(conversationId);
+          return ok(`已暂停，进度保留。${learningBrief(conversationId)}`, {
+            paused: true,
+          });
         }
         if (action === "end") {
-          endLearning();
+          endLearning(conversationId);
           return ok("已结束本轮学习，复习记录已保存。", { ended: true });
         }
         const grade = action as "again" | "hard" | "good" | "easy";
-        const r = rateCurrent(grade);
+        const r = rateCurrent(grade, conversationId);
         if (!r.ok) fail(r.error || "评分失败");
         return ok(
           `${FEEDBACK_TEXT[grade]}${
             r.completed ? "本轮已完成。" : `下一张：${r.next?.front || ""}`
-          }\n${learningBrief()}`,
+          }\n${learningBrief(conversationId)}`,
           { grade, completed: !!r.completed },
         );
       },
     },
-  ],
+    ];
+  },
 };
 
 export default plugin;

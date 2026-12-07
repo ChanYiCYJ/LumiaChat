@@ -122,6 +122,8 @@ import { LearningCard } from "./LearningCard";
 import { loadSubjects } from "../lib/study";
 import { cardsForNode, dueCards } from "../lib/srs";
 import {
+  adoptLegacyLearning,
+  setLearningConversation,
   startLearning,
   useLearningState,
 } from "../lib/learning/session";
@@ -487,6 +489,7 @@ const MessageItem = memo(function MessageItem({
   collapsible,
   bubble,
   onRetry,
+  sessionId,
 }: {
   m: Message;
   index: number;
@@ -515,6 +518,8 @@ const MessageItem = memo(function MessageItem({
   bubble?: boolean;
   /** 失败消息的重试入口 */
   onRetry?: (index: number) => void;
+  /** 所属聊天会话：学习卡片/背诵状态按会话隔离 */
+  sessionId: string;
 }) {
   /** 回复中的链接（≥2 时渲染「参考来源」卡；流式中不解析，避免每帧扫描） */
   const sourceLinks = useMemo(
@@ -625,6 +630,7 @@ const MessageItem = memo(function MessageItem({
                 onAsk={onStudyAsk}
                 onOpen={onOpenStudy}
                 onFocus={onStudyFocus}
+                sessionId={sessionId}
               />
             ))}
           </div>
@@ -1558,6 +1564,8 @@ export function AIChat({
   const [activeId, setActiveId] = useState<string>(() => sessions[0]?.id || "");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  /** 生成中的会话 id：切到其他会话时不再错误显示“正在思考” */
+  const [generatingId, setGeneratingId] = useState<string | null>(null);
   /**
    * 流式进行中标记：用于「流式期间最后一条消息走轻量纯文本渲染，完成后切回 Markdown」，
    * 避免每条 stream chunk 触发 ReactMarkdown 解析 + 语法高亮拖垮低端设备。
@@ -1694,7 +1702,13 @@ export function AIChat({
   /** Live2D 功能是否生效（用户开关 + 后台开关） */
   const l2dEnabled = live2dOn && settings.live2d_enable !== "0";
   /** 统一学习会话：聊天紧凑卡 / 专注层 / Live2D 对话框共享 */
-  const learning = useLearningState();
+  const learning = useLearningState(activeId);
+  // 背诵状态按会话隔离：切换会话立即读取该会话自己的进度（旧会话完整保留）
+  useEffect(() => {
+    setLearningConversation(activeId);
+    // 旧版全局会话只接管给当前会话一次，之后不再跨会话泄漏
+    adoptLegacyLearning(activeId);
+  }, [activeId]);
   // 学习事件 → 角色动作（只初始化一次；动画失败不影响复习）
   useEffect(() => {
     initLearningLive2dBridge();
@@ -2240,7 +2254,15 @@ export function AIChat({
       const title = subject
         ? `${subject.name}${node ? ` · ${node.title}` : ""}`
         : "全部到期卡片";
-      if (!startLearning({ cards, title, subjectId, nodeId })) {
+      if (
+        !startLearning({
+          cards,
+          title,
+          subjectId,
+          nodeId,
+          conversationId: activeId,
+        })
+      ) {
         handleStudyAsk(
           node && subject
             ? `练习：${subject.name} / ${node.title}`
@@ -2248,7 +2270,7 @@ export function AIChat({
         );
       }
     },
-    [handleStudyAsk],
+    [handleStudyAsk, activeId],
   );
   // Agent 面板宽度拖拽：拖拽期间直接改 DOM 宽度（不触发 React 重渲染），松手才提交 state
   const onResizeDown = useCallback((e: React.MouseEvent) => {
@@ -3196,6 +3218,7 @@ export function AIChat({
     setInput("");
     setKbAttachments([]);
     setLoading(true);
+    setGeneratingId(activeId);
     // Live2D 预判：先按用户消息情绪做出反应（听到你开心/难过就相应表情）；中性时按消息类型随机回应
     if (l2dEnabled) {
       const reacted = detectEmotion(t);
@@ -3601,6 +3624,7 @@ export function AIChat({
       if (abortRef.current === ctrl) abortRef.current = null;
       endStreaming();
       setLoading(false);
+      setGeneratingId(null);
     }
     // Live2D 化身：AI 控制表情（[表情:xxx] 标签优先；无标签则按回复的表演提示推断）
     // 标签一律从显示文本剥离（含方括号/中文括号），Live2D 关闭时也隐藏，避免露出明文
@@ -4480,7 +4504,9 @@ export function AIChat({
   const lastMsg = messages[messages.length - 1];
   /** AI 回复首个字到达前：在消息位置显示轻量生成态，而不是独立 Loading 卡 */
   const showGenerating =
-    loading && !(lastMsg?.role === "assistant" && lastMsg.content.trim());
+    loading &&
+    generatingId === activeId &&
+    !(lastMsg?.role === "assistant" && lastMsg.content.trim());
   const generatingLabel = (() => {
     if (searchPlan || searching) return "正在检索资料…";
     const act = liveActivities[liveActivities.length - 1];
@@ -4890,6 +4916,7 @@ export function AIChat({
                             collapsible={live2dImmersive}
                             bubble={live2dImmersive}
                             onRetry={retryAssistant}
+                            sessionId={activeId}
                           />
                         );
                       })}
@@ -4962,7 +4989,7 @@ export function AIChat({
                       />
                     )}
                     <div className="min-w-0 max-w-[72ch] flex-1">
-                      <LearningCard />
+                      <LearningCard conversationId={activeId} />
                     </div>
                   </div>
                 )}

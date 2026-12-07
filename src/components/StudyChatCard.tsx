@@ -46,8 +46,8 @@ function untilText(ts: number, now = Date.now()): string {
 }
 
 /** 已有学习会话时的提示：评分统一在消息流的 Anki 卡片里完成，避免重复评分入口 */
-function SessionHint() {
-  const s = useLearningState();
+function SessionHint({ conversationId }: { conversationId: string }) {
+  const s = useLearningState(conversationId);
   if (s.status === "idle") return null;
   const pos = Math.min(s.index + 1, s.cardIds.length);
   return (
@@ -175,18 +175,20 @@ function PracticeBody({
   busy,
   onAsk,
   onFocus,
+  conversationId,
 }: {
   subject: StudySubject;
   node: StudyNode;
   busy: boolean;
   onAsk: (text: string) => void;
   onFocus?: () => void;
+  conversationId: string;
 }) {
   const cards = useMemo(
     () => [...cardsForNode(node.id)].sort((a, b) => a.due - b.due),
     [node.id],
   );
-  const s = useLearningState();
+  const s = useLearningState(conversationId);
   if (!cards.length) {
     return (
       <div className="flex items-center justify-between gap-2">
@@ -201,7 +203,8 @@ function PracticeBody({
       </div>
     );
   }
-  if (s.status !== "idle") return <SessionHint />;
+  if (s.status !== "idle")
+    return <SessionHint conversationId={conversationId} />;
   return (
     <div className="flex items-center justify-between gap-2">
       <p className="text-[11px] text-fg-muted">{cards.length} 张练习卡</p>
@@ -223,11 +226,13 @@ function ReviewBody({
   busy,
   onAsk,
   onFocus,
+  conversationId,
 }: {
   subject?: StudySubject;
   busy: boolean;
   onAsk: (text: string) => void;
   onFocus?: () => void;
+  conversationId: string;
 }) {
   const due = useMemo(() => dueCards(subject?.id), [subject?.id]);
   const nextDue = useMemo(() => {
@@ -240,10 +245,11 @@ function ReviewBody({
       .sort((a, b) => a - b);
     return future[0];
   }, [subject?.id]);
-  const s = useLearningState();
+  const s = useLearningState(conversationId);
 
   if (due.length) {
-    if (s.status !== "idle") return <SessionHint />;
+    if (s.status !== "idle")
+      return <SessionHint conversationId={conversationId} />;
     return (
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] text-fg-muted">{due.length} 张到期卡片</p>
@@ -287,6 +293,7 @@ export const StudyChatCard = memo(function StudyChatCard({
   onAsk,
   onOpen,
   onFocus,
+  sessionId,
 }: {
   card: StudyChatCardRef;
   /** 正在生成别的回复：卡片动作先禁用，避免点了没反应 */
@@ -295,6 +302,8 @@ export const StudyChatCard = memo(function StudyChatCard({
   onOpen: (subjectId?: string) => void;
   /** 开始背诵：把练习/复习卡交给消息流里的 Anki 卡片（不弹窗） */
   onFocus?: (subjectId?: string, nodeId?: string) => void;
+  /** 所属聊天会话：背诵状态按会话隔离 */
+  sessionId: string;
 }) {
   const subjects = useMemo(() => loadSubjects(), [card]);
   const subject = card.subjectId
@@ -364,6 +373,7 @@ export const StudyChatCard = memo(function StudyChatCard({
             busy={busy}
             onAsk={onAsk}
             onFocus={onFocus ? () => onFocus(subject?.id) : undefined}
+            conversationId={sessionId}
           />
         ) : !subject ? (
           <p className="text-[11px] text-fg-muted">
@@ -387,6 +397,7 @@ export const StudyChatCard = memo(function StudyChatCard({
             onFocus={
               onFocus ? () => onFocus(subject.id, node.id) : undefined
             }
+            conversationId={sessionId}
           />
         ) : (
           <p className="text-[11px] text-fg-muted">
