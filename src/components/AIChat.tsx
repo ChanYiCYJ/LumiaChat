@@ -241,7 +241,6 @@ import { buildCrossSessionDigest } from "../lib/crossSession";
 import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
-import { TypeWriter } from "./Spinner";
 
 interface Message {
   role: "user" | "assistant";
@@ -302,28 +301,8 @@ const MarkdownContent = memo(function MarkdownContent({
 });
 
 /**
- * 手机沉浸 Live2D：统一的分阶段加载打字机（搜索 → 生成 逐字切换，与 Live2D 加载同风格）。
- * TypeWriter 在 text 变化时 effect 重置，阶段切换会自然重新逐字敲出，实现「正在搜索…→正在生成…」。
+ * 角色设定档案生成中的加载卡片（列表上方，阻止聊天）
  */
-const PhaseTypeWriter = memo(function PhaseTypeWriter({
-  phase,
-}: {
-  phase: "search" | "generate";
-}) {
-  return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] leading-4 text-fg-muted">
-      <span className="h-1 w-1 animate-pulse rounded-full bg-accent" />
-      <TypeWriter
-        key={phase}
-        text={phase === "search" ? "正在搜索…" : "正在生成…"}
-        loop
-        className="text-[11px] text-fg-muted"
-      />
-    </span>
-  );
-});
-
-/** 角色设定档案生成中的加载卡片（列表上方，阻止聊天） */
 const LoreLoadingCard = memo(function LoreLoadingCard({
   modelName,
 }: {
@@ -403,6 +382,91 @@ interface ChatToolCall {
  * 同时把工具卡预计算好传入（toolCalls 数组引用稳定），进一步减少父组件的重复过滤开销。
  * 流式中的最后一条用纯文本渲染（不做 ReactMarkdown/语法高亮），完成后切换完整 Markdown。
  */
+/** 折叠阈值（约 8 行）：只有超过这个高度的 AI 消息才显示「展开全文」 */
+const COLLAPSE_MAX_H = 176;
+
+/**
+ * 沉浸对话里的长消息折叠。
+ * 每条消息各自持有一份状态；折叠只限制视觉高度，内容始终完整保留。
+ * 展开/收起用 max-height 过渡，chevron 同步旋转；流式期间不显示入口，避免闪动。
+ */
+function CollapsibleBody({
+  enabled,
+  streaming,
+  children,
+}: {
+  enabled: boolean;
+  streaming: boolean;
+  children: React.ReactNode;
+}) {
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const [fullH, setFullH] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const el = innerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const h = el.scrollHeight;
+      setFullH(h);
+      setOverflowing(h > COLLAPSE_MAX_H + 16);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [enabled, streaming]);
+
+  if (!enabled) return <>{children}</>;
+
+  const clamped = overflowing && !expanded;
+
+  return (
+    <div>
+      <div
+        className="overflow-hidden transition-[max-height] duration-300 ease-[cubic-bezier(.22,1,.36,1)]"
+        style={{
+          maxHeight: clamped
+            ? COLLAPSE_MAX_H
+            : expanded && fullH
+              ? fullH + 4
+              : undefined,
+        }}
+      >
+        <div ref={innerRef}>{children}</div>
+      </div>
+      {overflowing && !streaming && (
+        <button
+          onClick={() => setExpanded((v) => !v)}
+          className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11.5px] font-medium text-fg-muted transition-colors duration-150 hover:text-fg"
+          aria-expanded={expanded}
+        >
+          {expanded ? "收起" : "展开全文"}
+          <svg
+            className={
+              "h-3 w-3 transition-transform duration-300 " +
+              (expanded ? "rotate-180" : "")
+            }
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M19.5 8.25l-7.5 7.5-7.5-7.5"
+            />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}
+
 const MessageItem = memo(function MessageItem({
   m,
   index,
@@ -420,6 +484,7 @@ const MessageItem = memo(function MessageItem({
   onStudyAsk,
   onOpenStudy,
   onStudyFocus,
+  collapsible,
 }: {
   m: Message;
   index: number;
@@ -442,6 +507,8 @@ const MessageItem = memo(function MessageItem({
   onOpenStudy: (subjectId?: string) => void;
   /** 进入专注背诵（练习/复习卡片上的「专注」） */
   onStudyFocus: (subjectId?: string, nodeId?: string) => void;
+  /** Live2D 沉浸对话：长回复默认折叠，点击「展开全文」查看 */
+  collapsible?: boolean;
 }) {
   /** 回复中的链接（≥2 时渲染「参考来源」卡；流式中不解析，避免每帧扫描） */
   const sourceLinks = useMemo(
@@ -468,17 +535,19 @@ const MessageItem = memo(function MessageItem({
         className={`min-w-0 ${m.role === "user" ? `max-w-[85%] rounded-[20px] rounded-br-md bg-accent-soft px-4 py-2.5 leading-relaxed text-fg sm:max-w-[70%] ${fontSizeCls}` : `max-w-[72ch] flex-1 leading-relaxed text-fg ${fontSizeCls}`}`}
       >
         {m.role === "assistant" ? (
-          <div className="chat-md">
-            {isStreamingMsg ? (
-              /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
-              <span className="whitespace-pre-wrap">
-                {stripToolCmds(stripEmotionTag(m.content))}
-                <span className="stream-caret" aria-hidden="true" />
-              </span>
-            ) : (
-              <MarkdownContent content={m.content} fallback="" />
-            )}
-          </div>
+          <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
+            <div className="chat-md">
+              {isStreamingMsg ? (
+                /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
+                <span className="whitespace-pre-wrap">
+                  {stripToolCmds(stripEmotionTag(m.content))}
+                  <span className="stream-caret" aria-hidden="true" />
+                </span>
+              ) : (
+                <MarkdownContent content={m.content} fallback="" />
+              )}
+            </div>
+          </CollapsibleBody>
         ) : (
           <>
             {m.attachments && m.attachments.length > 0 && (
@@ -1414,7 +1483,6 @@ export function AIChat({
    *  结束/失败/中止时恢复，避免生成期间 Live2D 与 React 重渲染在主线程抢资源 */
   const beginStreaming = useCallback(() => {
     setStreaming(true);
-    setImmersiveExpand(false);
     if (isLowPerfDevice()) setLive2dBusy(true);
   }, []);
   const endStreaming = useCallback(() => {
@@ -1553,8 +1621,6 @@ export function AIChat({
   const live2dImmersive = l2dEnabled && !agentOpen && isMobile;
   /** 手机沉浸：输入框聚焦（键盘弹出）时减少底部安全区留白，避免对话栏下方出现大块空白 */
   const [inputFocused, setInputFocused] = useState(false);
-  /** 手机沉浸：长回复默认限高滚动（避免遮挡 Live2D 角色），点击「展开全文」查看完整内容 */
-  const [immersiveExpand, setImmersiveExpand] = useState(false);
   const toggleLive2d = useCallback(() => {
     setLive2dOn((prev) => {
       const next = !prev;
@@ -4067,7 +4133,6 @@ export function AIChat({
   }, []);
 
   // 工具调用卡片已从 UI 移除：保持空数据，旧渲染分支自然不生效
-  const immersiveTools: ChatToolCall[] = [];
   /** 本轮实时活动（工具调用）：已并入状态行，不再单独展示 */
   const liveActivities: ActivityItem[] = [];
 
@@ -4302,12 +4367,6 @@ export function AIChat({
   const iconBtn =
     "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-200 ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
 
-  // 沉浸模式展示的 AI 最后一句（带索引，用于匹配工具卡）
-  const lastAiIdx = [...messages]
-    .reverse()
-    .findIndex((m) => m.role === "assistant");
-  const lastAi =
-    lastAiIdx >= 0 ? messages[messages.length - 1 - lastAiIdx] : undefined;
   const chatBody = (
     <div
       className={
@@ -4593,17 +4652,37 @@ export function AIChat({
         )}
       </div>
 
-      {/* 消息区：沉浸模式隐藏（角色全屏背景），正常模式显示消息列表 */}
-      {!live2dImmersive && (
+      {/* 消息区：普通模式铺满；Live2D 沉浸模式在角色下方用同一份消息承载对话 */}
+      {(!live2dImmersive || messages.length > 0) && (
         <>
           {/* 消息区（水印暗纹已移除：保持编辑式留白，不做 AI 味装饰） */}
-          <div className="relative min-h-0 flex-1">
+          <div
+            className={
+              "relative min-h-0 " +
+              (live2dImmersive ? "mt-auto shrink-0 px-3 pb-1" : "flex-1")
+            }
+          >
+            {live2dImmersive && learning.status !== "idle" && (
+              <div className="mb-1.5 rounded-card border border-line/60 bg-surface/92 px-3.5 py-2.5 shadow-soft backdrop-blur-md">
+                <LearningCard variant="dock" />
+              </div>
+            )}
             <div
               ref={msgListRef}
               onScroll={onScroll}
-              className="absolute inset-0 z-10 overflow-y-auto"
+              className={
+                live2dImmersive
+                  ? "z-10 max-h-[40vh] overflow-y-auto overscroll-contain rounded-card border border-line/60 bg-surface/92 px-1 shadow-soft backdrop-blur-md animate-[kslideUp_0.3s_ease-out]"
+                  : "absolute inset-0 z-10 overflow-y-auto"
+              }
             >
-              <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8">
+              <div
+                className={
+                  live2dImmersive
+                    ? "mx-auto w-full px-3 py-2.5"
+                    : "mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8"
+                }
+              >
                 {/* 角色设定生成中：加载过程（阻止聊天，输入/发送已禁用） */}
                 {loreLoading && (
                   <LoreLoadingCard
@@ -4657,6 +4736,7 @@ export function AIChat({
                         onStudyAsk={handleStudyAsk}
                         onOpenStudy={handleOpenStudy}
                         onStudyFocus={handleStudyFocus}
+                        collapsible={live2dImmersive}
                       />
                     ))}
                     {/* 极简执行态：一行状态（搜索/生成 + 当前动作 + 条数），无卡片无骸架 */}
@@ -4707,7 +4787,13 @@ export function AIChat({
           </div>
         </>
       )}
-      {live2dImmersive && <div className="min-h-0 flex-1" />}
+      {live2dImmersive && messages.length === 0 && (
+        <div className="flex min-h-0 flex-1 items-end justify-center pb-2">
+          <p className="rounded-full bg-surface/80 px-3.5 py-1.5 text-[11.5px] text-fg-muted shadow-soft backdrop-blur-md">
+            和 {config.botName || "Lumia"} 说点什么
+          </p>
+        </div>
+      )}
 
       {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸 */}
       <div
@@ -4744,249 +4830,6 @@ export function AIChat({
                 </span>
               </button>
             )}
-          {/* 沉浸模式：浮空展示 AI 最后一句（Markdown + 工具按钮 + 生成中加载）；新对话时给快捷提示词 */}
-          {live2dImmersive && (
-            <div className="relative mb-2 animate-[kslideUp_0.3s_ease-out] rounded-card border border-line bg-surface px-3.5 py-2.5 text-sm leading-relaxed text-fg">
-              {/* 学习会话：Anki 卡片作为对话框的一种内容状态，与 AI 台词共用同一容器 */}
-              {learning.status !== "idle" && (
-                <div className="mb-2 border-b border-line/60 pb-2">
-                  <LearningCard variant="dock" />
-                </div>
-              )}
-              {loading && !lastAi ? (
-                /* 新对话、生成中：统一分阶段加载打字机（搜索→生成 逐字切换，不再单独漂浮「正在搜索…」） */
-                <div className="flex items-center gap-1.5 text-gray-400 dark:text-gray-500">
-                  <PhaseTypeWriter
-                    phase={searching || searchPlan ? "search" : "generate"}
-                  />
-                </div>
-              ) : lastAi ? (
-                <div className="min-w-0">
-                  {/* AI 回复：Markdown 滑动展示（默认限高避免遮挡 Live2D 角色，超长内部滚动；点「展开全文」查看完整） */}
-                  <div
-                    className={`chat-md overflow-y-auto pt-1 ${immersiveExpand ? "max-h-[62vh]" : "max-h-[24vh]"}`}
-                  >
-                    {streaming ? (
-                      /* 流式进行中：纯文本渲染，完成后切回 Markdown */
-                      <span className="whitespace-pre-wrap">
-                        {stripToolCmds(stripEmotionTag(lastAi.content))}
-                      </span>
-                    ) : (
-                      <MarkdownContent content={lastAi.content} fallback="" />
-                    )}
-                  </div>
-                  {/* 结果入口：一行文字，不占卡片空间 */}
-                  {dialogResults.length > 0 && (
-                    <button
-                      onClick={() => {
-                        setAgentTab("artifacts");
-                        setAgentOpen(true);
-                      }}
-                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-fg-muted transition hover:text-accent"
-                    >
-                      <svg
-                        className="h-3 w-3"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <circle cx="11" cy="11" r="7" />
-                        <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
-                      </svg>
-                      已检索 {dialogResults.length} 条 · 查看
-                    </button>
-                  )}
-                  {/* 工具按钮：View/搜索等，点击打开 Agent 面板；生成中显示加载 */}
-                  {/* 手机适配：flex-nowrap + 横向滚动，多张卡片不换行（沉浸卡片空间本就紧张） */}
-                  {immersiveTools.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5 max-sm:flex-nowrap max-sm:overflow-x-auto no-scrollbar">
-                      {immersiveTools.map((tc, j) => {
-                        const dot: Record<string, string> = {
-                          保存知识库: "bg-accent",
-                          编辑知识库: "bg-accent",
-                          View: "bg-fg-muted",
-                          Search: "bg-fg-muted",
-                          优化文章: "bg-fg-muted",
-                          网络资料: "bg-amber-500",
-                          编辑文档: "bg-fg-muted",
-                          打开知识库: "bg-accent",
-                        };
-                        return (
-                          <button
-                            key={j}
-                            onClick={() => {
-                              if (!tc.tab) return;
-                              setAgentTab(tc.tab);
-                              if (tc.artifactId)
-                                setActiveArtifactId(tc.artifactId);
-                              setAgentEditContent(undefined);
-                              setAgentOpen(true);
-                            }}
-                            title={tc.tab ? "点击打开 Agent 面板" : undefined}
-                            className={`group inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs transition max-sm:shrink-0 max-sm:max-w-[70%] max-sm:px-2 max-sm:py-1 ${
-                              tc.tab
-                                ? "cursor-pointer border-gray-200 bg-white text-gray-700 hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-600 active:scale-95 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-blue-700 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                                : "cursor-default border-gray-100 bg-gray-50 text-gray-400 dark:border-gray-800 dark:bg-gray-800/40 dark:text-gray-500"
-                            }`}
-                          >
-                            <span
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot[tc.type] || "bg-gray-400"}`}
-                            />
-                            <span className="shrink-0 font-medium">
-                              {tc.type}
-                            </span>
-                            {tc.pending ? (
-                              <span className="flex shrink-0 items-center gap-1 text-gray-400 dark:text-gray-500">
-                                <svg
-                                  className="h-3 w-3 animate-spin"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                >
-                                  <circle
-                                    className="opacity-25"
-                                    cx="12"
-                                    cy="12"
-                                    r="10"
-                                    stroke="currentColor"
-                                    strokeWidth="4"
-                                  />
-                                  <path
-                                    className="opacity-75"
-                                    fill="currentColor"
-                                    d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                                  />
-                                </svg>
-                                生成中…
-                              </span>
-                            ) : (
-                              <span className="min-w-0 truncate text-gray-400 dark:text-gray-500">
-                                {tc.detail}
-                              </span>
-                            )}
-                            {tc.tab && (
-                              <svg
-                                className="h-3 w-3 shrink-0 text-gray-300 transition group-hover:text-blue-500 dark:text-gray-600"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M9 5l7 7-7 7"
-                                />
-                              </svg>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {/* 搜索/生成中：统一分阶段加载打字机（搜索→生成 逐字切换，与输入栏上方漂浮状态合并进卡片） */}
-                  {loading && (
-                    <div className="mt-2 flex items-center gap-1.5 text-gray-400 dark:text-gray-500">
-                      <PhaseTypeWriter
-                        phase={searching || searchPlan ? "search" : "generate"}
-                      />
-                    </div>
-                  )}
-                  {/* 底部操作组：朗读 + 展开/收起全文（合并一行右对齐，避免两行胶囊突兀） */}
-                  {!streaming &&
-                    lastAi &&
-                    (ttsOn ||
-                      stripToolCmds(stripEmotionTag(lastAi.content)).length >
-                        80) && (
-                      <div className="mt-2 flex justify-end gap-1.5">
-                        {/* 朗读：读这条 AI 回复的对话文字（清洗掉指令标签），沉浸角色同步口型；朗读中高亮可再点停止 */}
-                        {ttsOn && (
-                          <button
-                            onClick={() => playTTS(lastAi.content, -2)}
-                            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
-                              speakingIdx === -2
-                                ? "border-blue-300 bg-blue-50 text-blue-600 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
-                                : "border-gray-200 bg-white/70 text-gray-500 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
-                            }`}
-                          >
-                            <svg
-                              className="h-3.5 w-3.5"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="1.8"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z"
-                              />
-                            </svg>
-                            {speakingIdx === -2 ? "停止朗读" : "朗读"}
-                          </button>
-                        )}
-                        {/* 长回复：展开/收起全文 */}
-                        {stripToolCmds(stripEmotionTag(lastAi.content)).length >
-                          80 && (
-                          <button
-                            onClick={() => setImmersiveExpand((v) => !v)}
-                            className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white/70 px-3 py-1.5 text-xs font-medium text-gray-500 transition hover:border-gray-300 hover:bg-gray-50 hover:text-gray-700 active:scale-95 dark:border-gray-700 dark:bg-gray-800/70 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
-                          >
-                            {immersiveExpand ? (
-                              <>
-                                收起
-                                <svg
-                                  className="h-3.5 w-3.5"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M4.5 15.75l7.5-7.5 7.5 7.5"
-                                  />
-                                </svg>
-                              </>
-                            ) : (
-                              <>
-                                展开全文
-                                <svg
-                                  className="h-3.5 w-3.5"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M19.5 8.25l-7.5 7.5-7.5-7.5"
-                                  />
-                                </svg>
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                </div>
-              ) : (
-                <div className="flex flex-col items-center gap-2">
-                  <span className="text-gray-500 dark:text-gray-400">
-                    {config.botName || "AI"} 有什么可以帮你？
-                  </span>
-                  <EmptyStateFeatures
-                    className="mt-2"
-                    onPick={(s) => {
-                      void send(s);
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          )}
           {/* 可关闭的圆角小卡片（网络模式 search/view / 附加文件 / 搜索中） */}
 
           {/* KB附件卡片 */}
