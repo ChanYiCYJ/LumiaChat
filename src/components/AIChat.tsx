@@ -2748,22 +2748,33 @@ export function AIChat({
     setStick((prev) => (prev === near ? prev : near));
   }, []);
   useEffect(() => {
+    // 手机沉浸只展示一条消息且不滚动：不做任何程序化滚动，避免卡片被推离可视区
+    if (live2dImmersive) return;
     if (stick) autoScroll();
     // 学习卡片作为消息流的一部分：开始/揭晓/推进时同样跟随到底部，
     // 保证卡片展开后操作区仍在视野内（列表位置保持由 stick 控制）
-  }, [messages, stick, autoScroll, learning.status, learning.index, learning.revealed]);
+  }, [
+    messages,
+    stick,
+    autoScroll,
+    learning.status,
+    learning.index,
+    learning.revealed,
+    live2dImmersive,
+  ]);
 
   // 手机键盘（依赖数组：autoScroll 稳定后只绑定一次，不再每次渲染重新绑定/解绑）
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     const onFocus = () => {
+      if (live2dImmersive) return;
       setStick(true);
       setTimeout(autoScroll, 300);
     };
     el.addEventListener("focus", onFocus);
     return () => el.removeEventListener("focus", onFocus);
-  }, [autoScroll]);
+  }, [autoScroll, live2dImmersive]);
 
   useEffect(() => {
     if (cooldown <= 0) {
@@ -4763,19 +4774,19 @@ export function AIChat({
         )}
       </div>
 
-      {/* Live2D 主视觉区：独立区域，固定占用主要纵向空间（不随消息有无伸缩） */}
+      {/* Live2D 主视觉区：独立区域，占据消息区之外的全部剩余纵向空间 */}
       {live2dImmersive && (
-        <div className="relative w-full min-h-0 flex-[1.45_1_0%] overflow-hidden landscape:flex-[1.1_1_0%]">
+        <div className="relative w-full min-h-0 flex-1 overflow-hidden">
           <Live2DBackground />
         </div>
       )}
 
-      {/* 消息区：普通模式铺满；手机沉浸为角色下方自然衔接的消息流（单一滚动容器，高度固定占比） */}
+      {/* 消息区：只展示最新一条消息，按内容自适应高度且不滚动 */}
       <div
         className={
           "relative min-h-0 " +
           (live2dImmersive
-            ? "flex-[0.82_1_0%] overflow-hidden landscape:flex-[0.95_1_0%]"
+            ? "shrink-0 max-h-[52dvh] overflow-hidden landscape:max-h-[56dvh]"
             : "flex-1")
         }
       >
@@ -4784,14 +4795,14 @@ export function AIChat({
           onScroll={live2dImmersive ? undefined : onScroll}
           className={
             live2dImmersive
-              ? "h-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-contain px-3 pb-1 pt-1"
+              ? "overflow-hidden px-3 pb-2 pt-1"
               : "absolute inset-0 z-10 overflow-y-auto"
           }
         >
           <div
             className={
               live2dImmersive
-                ? "mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end pb-1"
+                ? "mx-auto w-full max-w-3xl"
                 : "mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8"
             }
           >
@@ -4933,7 +4944,12 @@ export function AIChat({
                 )}
                 {/* Anki 学习：作为消息流里的一种特殊消息，原地更新，不另起面板/弹窗 */}
                 {learning.status !== "idle" && (
-                  <div className="group flex chat-message-enter gap-3 py-3 sm:py-4">
+                  <div
+                    className={
+                      "group flex chat-message-enter gap-3 " +
+                      (live2dImmersive ? "py-1" : "py-3 sm:py-4")
+                    }
+                  >
                     {avatar && (
                       <img
                         src={avatar}
@@ -4959,7 +4975,7 @@ export function AIChat({
             ? "bg-gradient-to-t from-bg via-bg/95 to-transparent " +
               (inputFocused
                 ? "pb-2"
-                : "pb-[calc(env(safe-area-inset-bottom)+0.6rem)]")
+                : "pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+1rem))]")
             : "bg-surface pb-3 sm:pb-5")
         }
       >
