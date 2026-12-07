@@ -4492,15 +4492,21 @@ export function AIChat({
   const chatBody = (
     <div
       className={
-        "flex h-full min-h-0 flex-col " +
+        "relative flex h-full min-h-0 flex-col " +
         (live2dImmersive ? "bg-transparent" : "bg-surface")
       }
     >
+      {/* 手机沉浸：Live2D 铺满整个页面作为背景层，消息与卡片浮在其前方、自然遮挡下半身 */}
+      {live2dImmersive && (
+        <div className="absolute inset-0 z-0 overflow-hidden">
+          <Live2DBackground />
+        </div>
+      )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
         ref={headerRef}
         className={
-          "flex shrink-0 items-center gap-1 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-300 sm:pl-3 sm:pr-3 " +
+          "relative z-10 flex shrink-0 items-center gap-1 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-300 sm:pl-3 sm:pr-3 " +
           (live2dImmersive
             ? "bg-transparent"
             : "bg-surface/80 backdrop-blur-md")
@@ -4774,17 +4780,15 @@ export function AIChat({
         )}
       </div>
 
-      {/* Live2D 主视觉区：独立区域，占据消息区之外的全部剩余纵向空间 */}
+      {/* 手机沉浸：Live2D 已铺满背景；这里只留出可穿透的空白，让角色露出并接收点按/拖拽 */}
       {live2dImmersive && (
-        <div className="relative w-full min-h-0 flex-1 overflow-hidden">
-          <Live2DBackground />
-        </div>
+        <div className="pointer-events-none min-h-0 flex-1" aria-hidden />
       )}
 
       {/* 消息区：只展示最新一条消息，按内容自适应高度且不滚动 */}
       <div
         className={
-          "relative min-h-0 " +
+          "relative z-10 min-h-0 " +
           (live2dImmersive
             ? "shrink-0 max-h-[52dvh] overflow-hidden landscape:max-h-[56dvh]"
             : "flex-1")
@@ -4970,7 +4974,7 @@ export function AIChat({
       {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸 */}
       <div
         className={
-          "shrink-0 px-3 pt-2 sm:px-6 " +
+          "relative z-10 shrink-0 px-3 pt-2 sm:px-6 " +
           (live2dImmersive
             ? "bg-gradient-to-t from-bg via-bg/95 to-transparent " +
               (inputFocused

@@ -262,11 +262,10 @@ function fitModel(): void {
   }
   let s = Math.min(w / mw, h / mh) * 0.88;
   if (centerVertically) {
-    // 手机沉浸：以“头部完整可见”为前提适度放大。
-    // 宽度最多接近占满，高度最多比适配值大 32%（矮屏/横屏降到 12%），
-    // 超出部分从底部裁切（腿部），避免把脸或上半身切掉。
+    // 手机沉浸：Live2D 作为整页背景，尽量铺满屏幕（宽度接近占满，高度略超出底部，
+    // 腿部会被消息/卡片遮挡，头部完整保留）。
     const fit = Math.min(w / mw, h / mh);
-    const zoom = h < 380 ? 1.12 : 1.32;
+    const zoom = 1.12;
     s = Math.max(fit, Math.min((w * 1.04) / mw, fit * zoom));
   }
   if (!Number.isFinite(s) || s <= 0) s = 1;
