@@ -41,6 +41,7 @@ import {
   isKnowledgeFusionQuery,
 } from "../lib/siteDoc";
 import { FusionMarkdown } from "../lib/FusionMarkdown";
+import { ConfirmDialog } from "./ConfirmDialog";
 import {
   isNotionQuery,
   isPersonalKnowledgeQuery,
@@ -1446,6 +1447,14 @@ export function AIChat({
   const headerRef = useRef<HTMLDivElement>(null);
   /** 会话搜索 */
   const [wsQuery, setWsQuery] = useState("");
+  /** 会话「更多操作」菜单：行尾 ⋯ 触发，重命名/删除统一收进菜单 */
+  const [sessionMenu, setSessionMenu] = useState<{
+    id: string;
+    left: number;
+    top: number;
+  } | null>(null);
+  /** 删除会话前的确认（复用 ConfirmDialog） */
+  const [confirmSession, setConfirmSession] = useState<Session | null>(null);
   const [articleOpen, setArticleOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(() => {
     try {
@@ -1584,6 +1593,11 @@ export function AIChat({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // 侧边栏收起 / 切换页面时，关闭会话操作菜单，避免菜单悬空
+  useEffect(() => {
+    setSessionMenu(null);
+  }, [sidebarOpen, sidebarCollapsed, mainView]);
 
   /** 当前会话浏览生成的 View 文章话题（用于让 AI 读取文章并支持对话续优化） */
   const [viewTopic, setViewTopic] = useState("");
@@ -2384,8 +2398,7 @@ export function AIChat({
   }, []);
 
   const deleteSession = useCallback(
-    (e: React.MouseEvent, id: string) => {
-      e.stopPropagation();
+    (id: string) => {
       const rest = sessions.filter((s) => s.id !== id);
       saveSessions(
         rest.length
@@ -2744,6 +2757,22 @@ export function AIChat({
     setEditingSessionId(s.id);
     setEditTitle(s.title);
   }, []);
+  /** 会话行尾 ⋯：在可视范围内弹出重命名/删除菜单 */
+  const openSessionMenu = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      const w = 152;
+      const h = 84;
+      const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+      const top =
+        r.bottom + h + 8 < window.innerHeight
+          ? r.bottom + 6
+          : Math.max(8, r.top - h - 6);
+      setSessionMenu({ id, left, top });
+    },
+    [],
+  );
   const commitRename = useCallback(() => {
     if (editingSessionId) {
       saveSessions(
@@ -4217,7 +4246,7 @@ export function AIChat({
   }
 
   const iconBtn =
-    "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition hover:bg-sunken hover:text-fg";
+    "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-200 ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
 
   // 沉浸模式展示的 AI 最后一句（带索引，用于匹配工具卡）
   const lastAiIdx = [...messages]
@@ -4232,14 +4261,14 @@ export function AIChat({
         (live2dImmersive ? "bg-transparent" : "bg-surface")
       }
     >
-      {/* 顶栏：左侧历史+机器人，右侧Agent+主题（实色 + hairline，顶部安全区避让刘海） */}
+      {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
         ref={headerRef}
         className={
-          "flex shrink-0 items-center gap-1.5 bg-surface/85 px-3 py-2 backdrop-blur-sm transition-colors duration-300 sm:px-5 " +
+          "flex shrink-0 items-center gap-1 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-300 sm:pl-3 sm:pr-3 " +
           (live2dImmersive
-            ? "pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]"
-            : "")
+            ? "bg-transparent"
+            : "bg-surface/80 backdrop-blur-md")
         }
       >
         {/* 左侧：历史按钮（桌面切换侧边栏收起/展开，移动端打开抽屉） */}
@@ -4258,23 +4287,20 @@ export function AIChat({
               });
             else setSidebarOpen(true);
           }}
-          className={
-            iconBtn +
-            (sidebarCollapsed ? " text-gray-600 dark:text-gray-300" : "")
-          }
+          className={iconBtn}
           title="会话列表"
           aria-label="会话列表"
         >
           <svg
-            className="h-5 w-5"
+            className="h-[18px] w-[18px]"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.8"
+            strokeWidth="1.7"
           >
             <path
               strokeLinecap="round"
-              d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+              d="M4 7h16M4 12h16M4 17h10"
             />
           </svg>
         </button>
@@ -4286,14 +4312,18 @@ export function AIChat({
                 <button
                   ref={botBtnRef}
                   onClick={toggleBotMenu}
-                  className="flex max-w-[170px] items-center gap-1.5 rounded-pill bg-sunken px-2.5 py-1.5 text-sm text-fg transition duration-200 hover:bg-accent-soft active:scale-[0.98]"
+                  className="flex max-w-[190px] items-center gap-1.5 rounded-control px-1.5 py-1 text-[13.5px] font-semibold tracking-tight text-fg transition duration-200 ease-out hover:bg-sunken active:bg-line/50"
                 >
-                  <BotAvatar src={avatar} name={config.botName || "AI"} />
+                  <BotAvatar
+                    src={avatar}
+                    name={config.botName || "AI"}
+                    className="h-5 w-5"
+                  />
                   <span className="min-w-0 truncate">
                     {config.botName || "AI"}
                   </span>
                   <svg
-                    className={`h-3.5 w-3.5 shrink-0 text-gray-400 transition-transform duration-200 ${botMenuOpen ? "rotate-180" : ""}`}
+                    className={`h-3 w-3 shrink-0 text-fg-muted/70 transition-transform duration-200 ${botMenuOpen ? "rotate-180" : ""}`}
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -4342,17 +4372,17 @@ export function AIChat({
                   )}
               </div>
             ) : (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
                 {avatar && (
                   <img
                     src={avatar}
                     alt=""
-                    className="h-7 w-7 shrink-0 rounded-full object-cover"
+                    className="h-5 w-5 shrink-0 rounded-full object-cover"
                   />
                 )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+                    <span className="truncate text-[13.5px] font-semibold tracking-tight text-fg">
                       {config.botName || "AI 助手"}
                     </span>
                     {allPrompts.length > 1 && (
@@ -4365,7 +4395,7 @@ export function AIChat({
                               : Number(e.target.value),
                           )
                         }
-                        className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                        className="rounded-control border border-line bg-sunken px-2 py-1 text-[11px] text-fg-muted outline-none transition hover:text-fg"
                       >
                         <option value="">默认</option>
                         {allPrompts.map((p, i) => (
@@ -4402,7 +4432,7 @@ export function AIChat({
                   return !v;
                 });
               }}
-              className={`relative ${iconBtn} ${agentOpen ? "text-gray-600 dark:text-gray-300" : ""}`}
+              className={`relative ${iconBtn} ${agentOpen ? "text-fg" : ""}`}
               title={agentOpen ? "关闭 Agent" : "Agent 工具箱"}
               aria-label={agentOpen ? "关闭 Agent" : "Agent 工具箱"}
             >
@@ -4410,22 +4440,22 @@ export function AIChat({
                 isMobile ? (
                   /* 手机：叉号图标 */
                   <svg
-                    className="h-5 w-5 animate-[kpop_0.2s_ease-out]"
+                    className="h-[18px] w-[18px] animate-[kpop_0.2s_ease-out]"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="1.7"
                   >
                     <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
                   </svg>
                 ) : (
                   /* 电脑：右方向图标（与工具箱图标同尺寸 h-5 w-5） */
                   <svg
-                    className="h-5 w-5 animate-[kpop_0.2s_ease-out]"
+                    className="h-[18px] w-[18px] animate-[kpop_0.2s_ease-out]"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="1.7"
                   >
                     <path
                       strokeLinecap="round"
@@ -4436,11 +4466,11 @@ export function AIChat({
                 )
               ) : (
                 <svg
-                  className="h-5 w-5"
+                  className="h-[18px] w-[18px]"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="1.8"
+                  strokeWidth="1.7"
                 >
                   <path
                     strokeLinecap="round"
@@ -4463,7 +4493,7 @@ export function AIChat({
             {canManage && (
               <button
                 onClick={onManage}
-                className="shrink-0 rounded-lg px-2.5 py-1.5 text-sm text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
+                className="shrink-0 rounded-control px-2.5 py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
               >
                 管理
               </button>
@@ -5101,21 +5131,21 @@ export function AIChat({
   );
 
   const sidebar = (
-    <div className="flex h-full w-[272px] flex-col bg-bg">
+    <div className="flex h-full w-[272px] flex-col bg-bg pt-[env(safe-area-inset-top)]">
       {/* 顶部：新建会话（唯一主操作）+ 同步中加载指示 */}
-      <div className="px-3 pb-2 pt-3">
+      <div className="px-2.5 pb-1.5 pt-3">
         <button
           onClick={newSession}
-          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-control bg-brand px-3 py-2.5 text-sm font-medium text-on-brand shadow-soft transition duration-200 ease-out hover:opacity-90 active:scale-[0.99]"
+          className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-[13px] font-medium text-on-brand transition duration-200 ease-out hover:opacity-90 active:bg-brand/90"
         >
           <svg
-            className="h-4 w-4"
+            className="h-3.5 w-3.5"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
           >
-            <path strokeLinecap="round" d="M12 4.5v15m7.5-7.5h-15" />
+            <path strokeLinecap="round" d="M12 5v14m7-7H5" />
           </svg>
           新建会话
         </button>
@@ -5145,7 +5175,7 @@ export function AIChat({
         )}
       </div>
       {/* 主导航：对话 / 知识库 / 插件 / 学习 */}
-      <nav className="space-y-0.5 px-3 pb-2">
+      <nav className="space-y-px px-2.5 pb-2">
         {(
           [
             { id: "chat", label: "对话", d: "M4 6h16M4 12h16M4 18h10" },
@@ -5173,10 +5203,10 @@ export function AIChat({
               key={it.id}
               onClick={() => goNav(it.id)}
               className={
-                "group flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 py-2 text-[13px] transition duration-200 ease-out " +
+                "group flex h-[30px] w-full cursor-pointer items-center gap-2.5 rounded-control px-2 text-[13px] transition duration-200 ease-out " +
                 (on
                   ? "bg-accent-soft font-medium text-accent"
-                  : "text-fg-muted hover:bg-sunken hover:text-fg")
+                  : "text-fg-muted hover:bg-sunken/70 hover:text-fg")
               }
             >
               <svg
@@ -5196,15 +5226,19 @@ export function AIChat({
         })}
       </nav>
 
-      {/* 会话搜索（紧凑一行） */}
-      <div className="flex items-center gap-1 px-3 pb-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-control bg-surface px-2.5 py-1.5 transition duration-200 focus-within:bg-surface">
+      {/* 历史会话：分区标题 + 搜索（柔和对底色，无边框） */}
+      <div className="flex items-center justify-between px-3.5 pb-1 pt-0.5 text-[10px] font-medium tracking-wider text-fg-muted/60">
+        <span>会话</span>
+        <span className="tabular-nums">{sessions.length}</span>
+      </div>
+      <div className="flex items-center gap-1 px-2.5 pb-2">
+        <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control bg-sunken/70 px-2.5 transition duration-200 focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
           <svg
-            className="h-3.5 w-3.5 shrink-0 text-fg-muted"
+            className="h-3.5 w-3.5 shrink-0 text-fg-muted/80"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.8"
+            strokeWidth="1.7"
             strokeLinecap="round"
           >
             <circle cx="11" cy="11" r="7" />
@@ -5214,16 +5248,33 @@ export function AIChat({
             value={wsQuery}
             onChange={(e) => setWsQuery(e.target.value)}
             placeholder="搜索会话…"
-            className="min-w-0 flex-1 bg-transparent text-xs text-fg outline-none placeholder:text-fg-muted/70"
+            className="min-w-0 flex-1 bg-transparent text-xs text-fg outline-none placeholder:text-fg-muted/60"
           />
+          {wsQuery && (
+            <button
+              onClick={() => setWsQuery("")}
+              className="shrink-0 rounded p-0.5 text-fg-muted/60 transition hover:text-fg"
+              aria-label="清空搜索"
+            >
+              <svg
+                className="h-3 w-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
-      <div className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-2">
+      <div className="flex-1 space-y-px overflow-y-auto overscroll-contain px-2.5 pb-2">
         {sessions.length === 0 && (
           <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-gray-200/70 text-gray-400 dark:bg-gray-800 dark:text-gray-500">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-muted/70">
               <svg
-                className="h-5 w-5"
+                className="h-4 w-4"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -5236,7 +5287,7 @@ export function AIChat({
                 />
               </svg>
             </span>
-            <p className="text-xs leading-relaxed text-gray-400 dark:text-gray-500">
+            <p className="text-[11px] leading-relaxed text-fg-muted/70">
               暂无会话
               <br />
               点击上方「新建会话」开始对话
@@ -5267,11 +5318,11 @@ export function AIChat({
                 title={
                   active ? "当前会话（可拖动排序）" : "点击切换 · 可拖动排序"
                 }
-                className={`group relative flex cursor-pointer items-center gap-1.5 rounded-control py-2 pl-3 pr-1.5 text-[13px] transition duration-200 ease-out active:scale-[0.995] ${active ? "bg-accent-soft font-medium text-accent" : "text-fg-muted hover:bg-sunken hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/30" : ""}`}
+                className={`group relative flex h-8 cursor-pointer items-center gap-1.5 rounded-lg pl-2.5 pr-1 text-[13px] transition duration-150 ease-out ${active ? "bg-accent-soft font-medium text-fg" : "text-fg-muted hover:bg-sunken/70 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/30" : ""}`}
               >
                 {/* 激活态左侧竖条 */}
                 {active && (
-                  <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent" />
+                  <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-accent/80" />
                 )}
                 {s.id === editingSessionId ? (
                   <input
@@ -5284,66 +5335,41 @@ export function AIChat({
                       if (e.key === "Escape") setEditingSessionId(null);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-1.5 py-0.5 text-xs outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
+                    className="min-w-0 flex-1 rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
                   />
                 ) : (
-                  <span className="min-w-0 flex-1 truncate pr-12">
+                  <span className="min-w-0 flex-1 truncate pr-7">
                     {s.title}
                   </span>
                 )}
-                {/* 行尾操作：绝对定位覆盖在行右侧，悬停出现不挤压标题/不改变行尺寸 */}
-                <span className="absolute right-1 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-gradient-to-l from-sunken via-sunken to-transparent pl-4 group-hover:flex max-sm:flex">
-                  {s.id !== editingSessionId && (
-                    <button
-                      onClick={(e) => startRename(e, s)}
-                      className="shrink-0 rounded-md p-1.5 text-fg-muted/70 transition hover:bg-surface/80 hover:text-fg"
-                      title="重命名"
-                      aria-label="重命名"
-                    >
-                      <svg
-                        className="h-3.5 w-3.5"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125"
-                        />
-                      </svg>
-                    </button>
-                  )}
+                {/* 行尾操作：默认隐藏，悬停/移动端常驻；统一收进 ⋯ 菜单 */}
+                {s.id !== editingSessionId && (
                   <button
-                    onClick={(e) => deleteSession(e, s.id)}
-                    className="shrink-0 rounded-md p-1.5 text-gray-400 transition hover:bg-red-100 hover:text-red-500 dark:hover:bg-red-900/30 dark:hover:text-red-400"
-                    title="删除"
-                    aria-label="删除"
+                    onClick={(e) => openSessionMenu(e, s.id)}
+                    className={`absolute right-0.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md bg-gradient-to-l to-transparent pl-1 text-fg-muted/70 opacity-0 transition duration-150 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 max-sm:opacity-100 ${active ? "from-accent-soft via-accent-soft/90" : "from-sunken via-sunken/90"}`}
+                    title="更多操作"
+                    aria-label="更多操作"
+                    aria-haspopup="menu"
                   >
                     <svg
                       className="h-3.5 w-3.5"
                       viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
+                      fill="currentColor"
                     >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M6 18L18 6M6 6l12 12"
-                      />
+                      <circle cx="5.5" cy="12" r="1.35" />
+                      <circle cx="12" cy="12" r="1.35" />
+                      <circle cx="18.5" cy="12" r="1.35" />
                     </svg>
                   </button>
-                </span>
+                )}
               </div>
             );
           })}
       </div>
       {/* 底部：设置入口（单行）+ 主题 + 站点名，不再用卡片堆叠 */}
-      <div className="shrink-0 px-3 pb-3 pt-1.5">
+      <div className="shrink-0 px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1.5">
         {dailyLimit > 0 && (
-          <div className="mb-1 flex items-center justify-between px-1 text-[10px] text-fg-muted">
+          <div className="mb-1 flex items-center justify-between px-2 text-[10px] text-fg-muted/80">
             <span>额度</span>
             <span className="tabular-nums">
               {dailyRemaining}/{dailyLimit}
@@ -5353,10 +5379,10 @@ export function AIChat({
         <button
           onClick={() => goNav("settings")}
           className={
-            "flex w-full cursor-pointer items-center gap-1.5 rounded-control px-2 py-2 text-left transition duration-200 ease-out " +
+            "flex h-8 w-full cursor-pointer items-center gap-2 rounded-control px-2 text-left transition duration-200 ease-out " +
             (mainView === "settings"
-              ? "bg-accent-soft text-accent"
-              : "text-fg-muted hover:bg-sunken hover:text-fg")
+              ? "bg-accent-soft font-medium text-accent"
+              : "text-fg-muted hover:bg-sunken/70 hover:text-fg")
           }
         >
           <svg
@@ -5374,19 +5400,19 @@ export function AIChat({
           <span className="flex-1 text-xs">设置</span>
         </button>
         {/* 主题切换：Auto / 亮 / 暗 三态（默认 Auto 跟随系统） */}
-        <div className="mt-1 flex items-center gap-0.5 rounded-control bg-sunken p-0.5">
+        <div className="mt-1 flex items-center gap-0.5 rounded-control bg-sunken/70 p-0.5">
           <button
             onClick={() => setThemeMode("auto")}
             title="自动（跟随系统）"
             aria-label="自动主题"
-            className={`flex flex-1 items-center justify-center rounded-[9px] p-1.5 transition duration-200 ${themeMode === "auto" ? "bg-surface text-fg shadow-soft" : "text-fg-muted hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-[7px] p-1 transition duration-200 ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
           >
             <svg
-              className="h-4 w-4"
+              className="h-3.5 w-3.5"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.8"
+              strokeWidth="1.7"
             >
               <circle cx="12" cy="12" r="9" />
               <path d="M12 3a9 9 0 010 18z" fill="currentColor" stroke="none" />
@@ -5396,14 +5422,14 @@ export function AIChat({
             onClick={() => setThemeMode("light")}
             title="亮色"
             aria-label="亮色主题"
-            className={`flex flex-1 items-center justify-center rounded-[9px] p-1.5 transition duration-200 ${themeMode === "light" ? "bg-surface text-fg shadow-soft" : "text-fg-muted hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-[7px] p-1 transition duration-200 ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
           >
             <svg
-              className="h-4 w-4"
+              className="h-3.5 w-3.5"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.8"
+              strokeWidth="1.7"
             >
               <path
                 strokeLinecap="round"
@@ -5416,14 +5442,14 @@ export function AIChat({
             onClick={() => setThemeMode("dark")}
             title="暗色"
             aria-label="暗色主题"
-            className={`flex flex-1 items-center justify-center rounded-[9px] p-1.5 transition duration-200 ${themeMode === "dark" ? "bg-surface text-fg shadow-soft" : "text-fg-muted hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-[7px] p-1 transition duration-200 ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
           >
             <svg
-              className="h-4 w-4"
+              className="h-3.5 w-3.5"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.8"
+              strokeWidth="1.7"
             >
               <path
                 strokeLinecap="round"
@@ -5433,20 +5459,15 @@ export function AIChat({
             </svg>
           </button>
         </div>
-        {/* 站点标识：默认使用当前 AI 机器人的名称与头像（在 AI Chat 页面以 AI 作为站点） */}
-        <div className="mt-1.5 flex items-center gap-1.5 px-1">
-          <BotAvatar
-            src={avatar}
-            name={config.botName || "AI"}
-            className="h-4 w-4"
-          />
-          <span className="min-w-0 flex-1 truncate text-[10px] text-fg-muted">
-            {config.botName || "AI 助手"}
+        {/* 品牌与免责声明：单行紧凑，降低权重 */}
+        <div className="mt-2 flex items-center justify-between gap-2 px-1">
+          <span className="truncate text-[10.5px] font-medium text-fg-muted/80">
+            Lumia Chat
+          </span>
+          <span className="shrink-0 text-[9px] text-fg-muted/50">
+            AI 生成仅供参考
           </span>
         </div>
-        <p className="px-1 pt-1 text-[9px] leading-relaxed text-fg-muted/70">
-          AI 生成内容仅供参考
-        </p>
       </div>
     </div>
   );
@@ -5481,7 +5502,7 @@ export function AIChat({
       }`}
     >
       <div
-        className={`absolute inset-0 bg-black/25 backdrop-blur-[1px] transition-opacity duration-300 ${
+        className={`absolute inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity duration-300 ${
           sidebarOpen ? "opacity-100" : "opacity-0"
         }`}
         onClick={() => setSidebarOpen(false)}
@@ -5651,6 +5672,89 @@ export function AIChat({
       </div>
       {mainView === "chat" && agentSidebar}
       {mobileSidebar}
+      {/* 会话操作菜单（portal：避免被侧边栏滚动容器裁剪） */}
+      {sessionMenu &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-[80]"
+              onClick={() => setSessionMenu(null)}
+              aria-hidden
+            />
+            <div
+              role="menu"
+              aria-label="会话操作"
+              className="fixed z-[81] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
+              style={{ left: sessionMenu.left, top: sessionMenu.top }}
+            >
+              <button
+                role="menuitem"
+                onClick={(e) => {
+                  const target = sessions.find((s) => s.id === sessionMenu.id);
+                  setSessionMenu(null);
+                  if (target) startRename(e, target);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+              >
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z"
+                  />
+                </svg>
+                重命名
+              </button>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  const target = sessions.find((s) => s.id === sessionMenu.id);
+                  setSessionMenu(null);
+                  if (target) setConfirmSession(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-danger transition hover:bg-danger/10"
+              >
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2"
+                  />
+                </svg>
+                删除
+              </button>
+            </div>
+          </>,
+          document.body,
+        )}
+      <ConfirmDialog
+        open={!!confirmSession}
+        title="删除会话"
+        message={
+          confirmSession
+            ? `「${confirmSession.title}」将被删除，此操作不可恢复。`
+            : ""
+        }
+        confirmText="删除"
+        danger
+        onConfirm={() => {
+          if (confirmSession) deleteSession(confirmSession.id);
+          setConfirmSession(null);
+        }}
+        onCancel={() => setConfirmSession(null)}
+      />
     </div>
   );
 
