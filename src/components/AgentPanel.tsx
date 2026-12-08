@@ -129,6 +129,7 @@ function saveAgentTab(pageId: number, tab: AgentTab): void {
 }
 
 export function AgentPanel({
+  onClose,
   initUrl,
   initTab,
   initEditContent,
@@ -1011,11 +1012,11 @@ export function AgentPanel({
         </div>
       )}
 
-      {/* Header：统一分段 tab（知识库/产物/Live2D/设置）；View 已合并进「产物」，不再单独占 tab */}
+      {/* Header：统一分段 tab（知识库/产物/Live2D/设置）；产物页有自己的标题栏，不再叠加切换条 */}
       <div
         className={
           "shrink-0 items-center gap-1 border-b border-gray-100 px-2 py-2 dark:border-gray-800 " +
-          (fullscreen ? "hidden" : "flex")
+          (fullscreen || tab === "artifacts" ? "hidden" : "flex")
         }
       >
         <div className="flex min-w-0 flex-1 gap-0.5 whitespace-nowrap rounded-control border border-line bg-sunken p-0.5">
@@ -1182,12 +1183,13 @@ export function AgentPanel({
                   ) : (
                     <ArtifactList
                       items={list}
-                      activeId={current?.id}
+                      activeId={artifactOpen ? current?.id : undefined}
                       onSelect={(id) => {
                         onSelectArtifact?.(id);
                         setArtifactOpen(true);
                       }}
                       onDelete={(id) => onDeleteArtifact?.(id)}
+                      onClose={onClose}
                     />
                   )}
                 </>
