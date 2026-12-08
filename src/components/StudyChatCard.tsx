@@ -8,7 +8,7 @@
  *     由 Agent 调工具生成新卡片，卡片自身不藏第二条生成通道
  *   - 视觉：一条分隔线 + 文字，不堆彩色胶囊
  */
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import { FusionMarkdown } from "../lib/FusionMarkdown";
 import { NODE_TYPE_LABEL, loadSubjects, subjectProgress } from "../lib/study";
 import type { StudyNode, StudySubject } from "../lib/study";
@@ -16,11 +16,9 @@ import {
   cardsForNode,
   cardsForSubject,
   dueCards,
-  gradeCard,
-  intervalLabel,
   loadCards,
 } from "../lib/srs";
-import type { Grade, StudyCard } from "../lib/srs";
+import { useLearningState } from "../lib/learning/session";
 import type { StudyChatCardKind, StudyChatCardRef } from "../lib/studyChat";
 
 const KIND_LABEL: Record<StudyChatCardKind, string> = {
@@ -37,17 +35,6 @@ const PENDING_TEXT: Record<StudyChatCardKind, string> = {
   review: "正在统计到期卡片…",
 };
 
-const GRADES: { grade: Grade; label: string; cls: string }[] = [
-  { grade: "again", label: "忘记", cls: "text-danger hover:bg-danger/10" },
-  { grade: "hard", label: "模糊", cls: "text-amber-600 hover:bg-amber-500/10" },
-  {
-    grade: "good",
-    label: "记住",
-    cls: "text-emerald-600 hover:bg-emerald-500/10",
-  },
-  { grade: "easy", label: "简单", cls: "text-sky-600 hover:bg-sky-500/10" },
-];
-
 function untilText(ts: number, now = Date.now()): string {
   const diff = Math.max(0, ts - now);
   const min = Math.round(diff / 60_000);
@@ -58,76 +45,20 @@ function untilText(ts: number, now = Date.now()): string {
   return `${Math.round(hour / 24)} 天后`;
 }
 
-/** 卡片内复习：逐张显示 → 看答案 → 四档评分（评分直接落库） */
-function MiniReview({ cards }: { cards: StudyCard[] }) {
-  const [queue, setQueue] = useState(cards);
-  const [revealed, setRevealed] = useState(false);
-  const card = queue[0];
-  const done = cards.length - queue.length;
-
-  if (!cards.length) {
-    return <p className="text-[11px] text-fg-muted">还没有复习卡。</p>;
-  }
-  if (!card) {
-    return (
-      <p className="text-[11px] leading-relaxed text-fg-muted">
-        本轮完成 {cards.length} 张，已按评分排进复习队列。
-      </p>
-    );
-  }
-  const grade = (g: Grade) => {
-    gradeCard(card.id, g);
-    setRevealed(false);
-    setQueue((q) => q.slice(1));
-  };
-
+/** 已有学习会话时的提示：评分统一在消息流的 Anki 卡片里完成，避免重复评分入口 */
+function SessionHint({ conversationId }: { conversationId: string }) {
+  const s = useLearningState(conversationId);
+  if (s.status === "idle") return null;
+  const pos = Math.min(s.index + 1, s.cardIds.length);
   return (
-    <div>
-      <div className="flex items-center justify-between text-[10px] tabular-nums text-fg-muted">
-        <span>
-          {done + 1} / {cards.length}
-        </span>
-        <span>
-          复习 {card.reps} 次{card.lapses ? ` · 遗忘 ${card.lapses}` : ""}
-        </span>
-      </div>
-      <div className="mt-1.5 rounded-control border border-line bg-surface px-3 py-2.5">
-        <p className="text-[13px] font-medium leading-relaxed whitespace-pre-wrap text-fg">
-          {card.front}
-        </p>
-        {revealed ? (
-          <p className="mt-2 border-t border-line/60 pt-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg-muted">
-            {card.back}
-          </p>
-        ) : (
-          <button
-            onClick={() => setRevealed(true)}
-            className="mt-2 cursor-pointer text-[10px] text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
-          >
-            显示答案
-          </button>
-        )}
-      </div>
-      {revealed && (
-        <div className="mt-1.5 grid grid-cols-4 gap-1">
-          {GRADES.map((g) => (
-            <button
-              key={g.grade}
-              onClick={() => grade(g.grade)}
-              className={
-                "cursor-pointer rounded-[6px] border border-line px-1 py-1.5 text-center transition " +
-                g.cls
-              }
-            >
-              <span className="block text-[11px] font-medium">{g.label}</span>
-              <span className="block text-[9px] tabular-nums opacity-70">
-                {intervalLabel(card, g.grade)}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <p className="flex items-center gap-1.5 text-[10px] text-fg-muted">
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+      <span className="min-w-0 flex-1 truncate">
+        {s.status === "completed"
+          ? `${s.title} · 本轮已完成`
+          : `${s.title} · 正在聊天中背诵 ${pos}/${s.cardIds.length}`}
+      </span>
+    </p>
   );
 }
 
@@ -224,7 +155,7 @@ function LessonBody({
   }
   return (
     <div>
-      <div className="chat-md max-h-[340px] overflow-y-auto pr-1 text-[13px] leading-6">
+      <div className="chat-md text-[13px] leading-6">
         <FusionMarkdown content={node.content} />
       </div>
       <button
@@ -243,16 +174,21 @@ function PracticeBody({
   node,
   busy,
   onAsk,
+  onFocus,
+  conversationId,
 }: {
   subject: StudySubject;
   node: StudyNode;
   busy: boolean;
   onAsk: (text: string) => void;
+  onFocus?: () => void;
+  conversationId: string;
 }) {
   const cards = useMemo(
     () => [...cardsForNode(node.id)].sort((a, b) => a.due - b.due),
     [node.id],
   );
+  const s = useLearningState(conversationId);
   if (!cards.length) {
     return (
       <div className="flex items-center justify-between gap-2">
@@ -267,17 +203,36 @@ function PracticeBody({
       </div>
     );
   }
-  return <MiniReview key={`${node.id}-${cards.length}`} cards={cards} />;
+  if (s.status !== "idle")
+    return <SessionHint conversationId={conversationId} />;
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <p className="text-[11px] text-fg-muted">{cards.length} 张练习卡</p>
+      {onFocus && (
+        <button
+          disabled={busy}
+          onClick={onFocus}
+          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          开始背诵
+        </button>
+      )}
+    </div>
+  );
 }
 
 function ReviewBody({
   subject,
   busy,
   onAsk,
+  onFocus,
+  conversationId,
 }: {
   subject?: StudySubject;
   busy: boolean;
   onAsk: (text: string) => void;
+  onFocus?: () => void;
+  conversationId: string;
 }) {
   const due = useMemo(() => dueCards(subject?.id), [subject?.id]);
   const nextDue = useMemo(() => {
@@ -290,9 +245,25 @@ function ReviewBody({
       .sort((a, b) => a - b);
     return future[0];
   }, [subject?.id]);
+  const s = useLearningState(conversationId);
 
   if (due.length) {
-    return <MiniReview key={`${subject?.id || "all"}-${due.length}`} cards={due} />;
+    if (s.status !== "idle")
+      return <SessionHint conversationId={conversationId} />;
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] text-fg-muted">{due.length} 张到期卡片</p>
+        {onFocus && (
+          <button
+            disabled={busy}
+            onClick={onFocus}
+            className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            开始背诵
+          </button>
+        )}
+      </div>
+    );
   }
   const progress = subject ? subjectProgress(subject) : undefined;
   return (
@@ -321,12 +292,18 @@ export const StudyChatCard = memo(function StudyChatCard({
   busy,
   onAsk,
   onOpen,
+  onFocus,
+  sessionId,
 }: {
   card: StudyChatCardRef;
   /** 正在生成别的回复：卡片动作先禁用，避免点了没反应 */
   busy: boolean;
   onAsk: (text: string) => void;
   onOpen: (subjectId?: string) => void;
+  /** 开始背诵：把练习/复习卡交给消息流里的 Anki 卡片（不弹窗） */
+  onFocus?: (subjectId?: string, nodeId?: string) => void;
+  /** 所属聊天会话：背诵状态按会话隔离 */
+  sessionId: string;
 }) {
   const subjects = useMemo(() => loadSubjects(), [card]);
   const subject = card.subjectId
@@ -391,7 +368,13 @@ export const StudyChatCard = memo(function StudyChatCard({
             </button>
           </div>
         ) : card.kind === "review" ? (
-          <ReviewBody subject={subject} busy={busy} onAsk={onAsk} />
+          <ReviewBody
+            subject={subject}
+            busy={busy}
+            onAsk={onAsk}
+            onFocus={onFocus ? () => onFocus(subject?.id) : undefined}
+            conversationId={sessionId}
+          />
         ) : !subject ? (
           <p className="text-[11px] text-fg-muted">
             这张卡片对应的内容已从学习库删除。
@@ -411,6 +394,10 @@ export const StudyChatCard = memo(function StudyChatCard({
             node={node}
             busy={busy}
             onAsk={onAsk}
+            onFocus={
+              onFocus ? () => onFocus(subject.id, node.id) : undefined
+            }
+            conversationId={sessionId}
           />
         ) : (
           <p className="text-[11px] text-fg-muted">

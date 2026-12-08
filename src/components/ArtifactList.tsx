@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Artifact, ArtifactKind } from "../lib/artifacts";
 import { artifactKindLabel, artifactSummary } from "../lib/artifacts";
 import { ArtifactKindIcon } from "./ArtifactDetail";
@@ -28,7 +34,7 @@ function formatTime(ts: number): string {
 }
 
 /** 分类：文档=较完整的长内容，笔记=简短记录；搜索/图片等只在「全部」中展示 */
-type Category = "all" | "doc" | "note";
+export type ArtifactCategory = "all" | "doc" | "note";
 
 function categoryOf(kind: ArtifactKind): "doc" | "note" | "other" {
   if (kind === "note") return "note";
@@ -38,7 +44,7 @@ function categoryOf(kind: ArtifactKind): "doc" | "note" | "other" {
   return "other";
 }
 
-const CATEGORY_LABELS: Record<Category, string> = {
+const CATEGORY_LABELS: Record<ArtifactCategory, string> = {
   all: "全部",
   doc: "文档",
   note: "笔记",
@@ -59,32 +65,45 @@ function menuPosition(rect: DOMRect, width = 132): { left: number; top: number }
 /**
  * 产物列表（会话产物面板）
  * ------------------------------------------------------------------
- * 轻量纵向列表：顶部一行标题/搜索，分类只保留 全部 / 文档 / 笔记，
- * 条目以分隔线区分，删除等管理操作收进 ⋯ 菜单。
- * 状态仍由 AIChat 持有，这里只做展示与回调。
+ * 轻量纵向列表：单行工具条（分类 + 搜索），条目以分隔线区分，
+ * 删除等管理操作收进 ⋯ 菜单。
+ * 分类 / 搜索 / 滚动位置由外层持有，切换 Live2D 等页面后返回可原样恢复。
  */
 export function ArtifactList({
   items,
   activeId,
   onSelect,
   onDelete,
-  onClose,
+  category,
+  onCategoryChange,
+  query,
+  onQueryChange,
+  searchOpen,
+  onSearchOpenChange,
+  scrollTopRef,
 }: {
   items: Artifact[];
   activeId?: string;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
-  /** 关闭产物面板（沿用 AIChat 的现有导航逻辑） */
-  onClose?: () => void;
+  category: ArtifactCategory;
+  onCategoryChange: (c: ArtifactCategory) => void;
+  query: string;
+  onQueryChange: (q: string) => void;
+  searchOpen: boolean;
+  onSearchOpenChange: (open: boolean) => void;
+  /** 列表滚动位置（跨页面/详情切换保留） */
+  scrollTopRef?: { current: number };
 }) {
-  const [kind, setKind] = useState<Category>("all");
-  const [q, setQ] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const [menu, setMenu] = useState<{
     id: string;
     left: number;
     top: number;
   } | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const prevSearchOpen = useRef(searchOpen);
+  const mounted = useRef(false);
 
   const counts = useMemo(() => {
     let doc = 0;
@@ -98,9 +117,9 @@ export function ArtifactList({
   }, [items]);
 
   const shown = useMemo(() => {
-    const kw = q.trim().toLowerCase();
+    const kw = query.trim().toLowerCase();
     return items.filter((a) => {
-      if (kind !== "all" && categoryOf(a.kind) !== kind) return false;
+      if (category !== "all" && categoryOf(a.kind) !== category) return false;
       return (
         !kw ||
         a.title.toLowerCase().includes(kw) ||
@@ -108,17 +127,40 @@ export function ArtifactList({
         a.content.toLowerCase().includes(kw)
       );
     });
-  }, [items, kind, q]);
+  }, [items, category, query]);
 
-  // 关闭搜索即清空关键词，避免收起后仍处于隐形筛选状态
+  // 搜索框只在用户主动展开时聚焦；切回产物页恢复展开态时不弹键盘
   useEffect(() => {
-    if (!searchOpen) setQ("");
+    if (searchOpen && !prevSearchOpen.current) searchInputRef.current?.focus();
+    prevSearchOpen.current = searchOpen;
   }, [searchOpen]);
 
-  // 当前分类被删空时回到「全部」，避免出现无激活项的空列表
+  // 当前分类被删空时回到「全部」，避免筛选栏隐藏后无法切回
   useEffect(() => {
-    if (kind !== "all" && counts[kind] === 0) setKind("all");
-  }, [kind, counts]);
+    if (category !== "all" && counts[category] === 0) onCategoryChange("all");
+  }, [category, counts, onCategoryChange]);
+
+  // 筛选条件变化时回到列表顶部；首次挂载不重置，交给滚动位置恢复
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    if (scrollTopRef) scrollTopRef.current = 0;
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [category, query]);
+
+  // 挂载时恢复滚动位置（从详情或 Live2D 返回）
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && scrollTopRef) el.scrollTop = scrollTopRef.current;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    ;(window as unknown as { __asr?: unknown }).__asr = {
+      ref: scrollTopRef?.current,
+      hasEl: !!el,
+      after: el?.scrollTop,
+    };
+  }, []);
 
   useEffect(() => {
     if (!menu) return;
@@ -130,45 +172,64 @@ export function ArtifactList({
   }, [menu]);
 
   const hasCategories = counts.doc > 0 || counts.note > 0;
-  const showFilter = items.length > 0;
+  const showToolbar = items.length > 0 || searchOpen;
+  const toggleSearch = () => {
+    const next = !searchOpen;
+    if (!next) onQueryChange("");
+    onSearchOpenChange(next);
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* 顶部导航：关闭 / 产物 / 搜索 */}
-      <header className="shrink-0 px-2.5 pb-1 pt-2">
-        <div className="flex h-8 items-center">
-          {onClose ? (
-            <button
-              type="button"
-              onClick={onClose}
-              title="关闭产物面板"
-              aria-label="关闭产物面板"
-              className="grid h-8 w-8 shrink-0 cursor-pointer place-content-center rounded-md text-fg-muted transition hover:bg-sunken hover:text-fg"
-            >
-              <svg
-                className="h-[17px] w-[17px]"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+      {/* 工具条：分类（左）+ 搜索（右）；分类只在存在文档/笔记时出现 */}
+      {showToolbar && (
+        <div
+          className={
+            "flex shrink-0 items-center gap-2 px-3 pt-1.5 " +
+            (hasCategories ? "border-b border-line/40 pb-0.5" : "pb-1.5")
+          }
+        >
+          {hasCategories ? (
+            <nav className="flex min-w-0 flex-1 items-center gap-4">
+              {(["all", "doc", "note"] as ArtifactCategory[])
+                .filter((c) => c === "all" || counts[c] > 0)
+                .map((c) => {
+                  const active = category === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => onCategoryChange(c)}
+                      aria-pressed={active}
+                      className={
+                        "relative shrink-0 cursor-pointer pb-1.5 pt-0.5 text-[12px] transition " +
+                        (active
+                          ? "font-medium text-fg"
+                          : "text-fg-muted hover:text-fg")
+                      }
+                    >
+                      {CATEGORY_LABELS[c]}
+                      <span className="ml-1 text-[10px] font-normal tabular-nums text-fg-muted/80">
+                        {counts[c]}
+                      </span>
+                      {active && (
+                        <span className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-fg" />
+                      )}
+                    </button>
+                  );
+                })}
+            </nav>
           ) : (
-            <span className="w-8 shrink-0" />
+            <span className="min-w-0 flex-1" />
           )}
-          <h2 className="min-w-0 flex-1 text-center text-[14px] font-semibold tracking-[-0.01em] text-fg">
-            产物
-          </h2>
           <button
             type="button"
-            onClick={() => setSearchOpen((v) => !v)}
+            onClick={toggleSearch}
             title={searchOpen ? "关闭搜索" : "搜索产物"}
             aria-label={searchOpen ? "关闭搜索" : "搜索产物"}
             aria-expanded={searchOpen}
             className={
-              "grid h-8 w-8 shrink-0 cursor-pointer place-content-center rounded-md transition " +
+              "grid h-7 w-7 shrink-0 cursor-pointer place-content-center rounded-md transition " +
               (searchOpen
                 ? "bg-sunken text-fg"
                 : "text-fg-muted hover:bg-sunken hover:text-fg")
@@ -186,9 +247,12 @@ export function ArtifactList({
             </svg>
           </button>
         </div>
+      )}
 
-        {searchOpen && (
-          <div className="mt-1 flex h-8 items-center gap-2 rounded-control bg-sunken px-2.5">
+      {/* 搜索：默认收起，展开时带轻微淡入 */}
+      {searchOpen && (
+        <div className="shrink-0 animate-[kfade_0.18s_var(--ease-soft)] px-3 pb-1.5 pt-1">
+          <div className="flex h-8 items-center gap-2 rounded-control bg-sunken px-2.5">
             <svg
               className="h-3.5 w-3.5 shrink-0 text-fg-muted"
               viewBox="0 0 24 24"
@@ -200,16 +264,16 @@ export function ArtifactList({
               <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
             </svg>
             <input
-              autoFocus
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
+              ref={searchInputRef}
+              value={query}
+              onChange={(e) => onQueryChange(e.target.value)}
               placeholder="搜索标题或正文"
               className="min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-fg-muted"
             />
-            {q && (
+            {query && (
               <button
                 type="button"
-                onClick={() => setQ("")}
+                onClick={() => onQueryChange("")}
                 aria-label="清空搜索"
                 className="shrink-0 cursor-pointer text-[11px] leading-none text-fg-muted transition hover:text-fg"
               >
@@ -217,40 +281,7 @@ export function ArtifactList({
               </button>
             )}
           </div>
-        )}
-      </header>
-
-      {/* 分类：仅当存在文档/笔记时出现，计数来自实际数据 */}
-      {showFilter && hasCategories && (
-        <nav className="mt-1 flex shrink-0 items-center gap-5 border-b border-line/50 px-3.5">
-          {(["all", "doc", "note"] as Category[])
-            .filter((c) => c === "all" || counts[c] > 0)
-            .map((c) => {
-              const active = kind === c;
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setKind(c)}
-                  aria-pressed={active}
-                  className={
-                    "relative cursor-pointer pb-2 pt-1 text-[12px] transition " +
-                    (active
-                      ? "font-medium text-fg"
-                      : "text-fg-muted hover:text-fg")
-                  }
-                >
-                  {CATEGORY_LABELS[c]}
-                  <span className="ml-1 text-[10px] font-normal tabular-nums text-fg-muted/80">
-                    {counts[c]}
-                  </span>
-                  {active && (
-                    <span className="absolute inset-x-0 bottom-0 h-[1.5px] rounded-full bg-fg" />
-                  )}
-                </button>
-              );
-            })}
-        </nav>
+        </div>
       )}
 
       {/* 空态 / 无结果 */}
@@ -265,10 +296,10 @@ export function ArtifactList({
         <div className="flex min-h-0 flex-1 flex-col items-center px-8 pt-14 text-center">
           <p className="text-[12.5px] text-fg">没有找到相关产物</p>
           <p className="mt-1 text-[11px] text-fg-muted">换个关键词试试</p>
-          {q && (
+          {query && (
             <button
               type="button"
-              onClick={() => setQ("")}
+              onClick={() => onQueryChange("")}
               className="mt-3 cursor-pointer text-[11.5px] text-accent transition hover:opacity-80"
             >
               清空搜索
@@ -276,7 +307,17 @@ export function ArtifactList({
           )}
         </div>
       ) : (
-        <ul className="min-h-0 flex-1 divide-y divide-line/40 overflow-y-auto overscroll-contain">
+        <ul
+          ref={listRef}
+          onScroll={(e) => {
+            if (scrollTopRef) scrollTopRef.current = e.currentTarget.scrollTop;
+            ;(window as unknown as { __as?: unknown }).__as = {
+              write: e.currentTarget.scrollTop,
+              ref: scrollTopRef?.current,
+            };
+          }}
+          className="min-h-0 flex-1 divide-y divide-line/40 overflow-y-auto overscroll-contain"
+        >
           {shown.map((a) => {
             const active = a.id === activeId;
             return (
